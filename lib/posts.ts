@@ -1,0 +1,69 @@
+import 'server-only'
+import { after } from 'next/server'
+import { getConfig } from '@/lib/config'
+import { createGraph, type IgMedia } from '@/lib/ig/graph'
+import { getState, setState, supabaseAdmin } from '@/lib/supabase/admin'
+import { secretKey } from '@/lib/supabase/keys'
+
+const DAY = 864e5
+
+export const toPostRow = (m: IgMedia) => ({
+  media_id: m.id,
+  caption: m.caption || null,
+  caption_preview: (m.caption || '(no caption)').replace(/\s+/g, ' ').trim().slice(0, 90),
+  link: m.permalink ?? null,
+  thumbnail_url: m.thumbnail_url || m.media_url || null,
+  media_type: m.media_product_type || m.media_type || null,
+  posted_at: m.timestamp ?? null,
+  synced_at: new Date().toISOString(),
+})
+
+export const isStale = (last: string | null, maxAgeMinutes: number, now = Date.now()) => !last || now - Date.parse(last) >= maxAgeMinutes * 60_000
+
+// Pages call this when they open, so no scheduled job is needed. With posts on screen already, the page
+// doesn't wait: fresh ones are there on the next visit.
+export async function keepPostsFresh(havePosts: boolean) {
+  if (havePosts) after(() => syncPostsIfStale())
+  else await syncPostsIfStale()
+}
+
+// Never throws: problems show on Setup.
+export async function syncPostsIfStale(maxAgeMinutes = 10): Promise<{ synced: number } | { skipped: string }> {
+  try {
+    if (!secretKey()) return { skipped: 'not set up' }
+    const db = supabaseAdmin()
+    if (!isStale(await getState<string>(db, 'posts_synced_at'), maxAgeMinutes)) return { skipped: 'fresh' }
+
+    const { igToken, igAccountId } = await getConfig(db)
+    if (!igToken || !igAccountId) return { skipped: 'not set up' }
+    const graph = createGraph(igToken, igAccountId)
+    const media = await graph.listMedia(50)
+    if (!media.ok) return { skipped: media.message }
+    // Older reels that an automation still uses: Instagram's image links expire, so those need refreshing too.
+    const { data: used } = await db.from('ig_rules').select('media_id').not('media_id', 'is', null)
+    const recent = new Set(media.data.map((m) => m.id))
+    const older = [...new Set((used ?? []).map((r) => r.media_id as string))].filter((m) => !recent.has(m)).slice(0, 10)
+    const extra = (await Promise.all(older.map((m) => graph.getMedia(m)))).flatMap((r) => (r.ok ? [r.data] : []))
+
+    const posts = [...media.data, ...extra]
+    if (posts.length) {
+      const { error } = await db.from('ig_posts').upsert(posts.map(toPostRow))
+      if (error) return { skipped: error.message }
+    }
+    await setState(db, 'posts_synced_at', new Date().toISOString())
+    return { synced: posts.length }
+  } catch (e) {
+    return { skipped: e instanceof Error ? e.message : 'failed' }
+  }
+}
+
+// Keeps the promise on the privacy page: activity is deleted after 12 months. Runs with the daily check.
+export async function pruneOld() {
+  const db = supabaseAdmin(), before = (days: number) => new Date(Date.now() - days * DAY).toISOString()
+  await Promise.all([
+    db.from('ig_dm_log').delete().lt('created_at', before(365)),
+    db.from('links').delete().lt('created_at', before(365)),
+    db.from('email_asks').delete().lt('created_at', before(8)),
+    db.from('processed_events').delete().lt('created_at', before(30)),
+  ])
+}

@@ -1,0 +1,22 @@
+name: Something doesn't work
+description: Tell us what happened
+body:
+  - type: markdown
+    attributes:
+      value: "**Never paste your Instagram token, app secret, Supabase keys or password here.** Anyone can read this page."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: What does the Setup page say?
+      description: The step that isn't ticked, or the "Last DM or story reply" line
+  - type: textarea
+    id: failed
+    attributes:
+      label: Anything under Analytics, Latest, Failed?
+      description: Remove usernames first
