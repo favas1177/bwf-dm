@@ -1,0 +1,91 @@
+# Setup guide
+
+The Setup page on your site walks you through this. Use this guide when you want more detail.
+
+Meta, Vercel and Supabase move their buttons around. If a name here doesn't match what you see, look for the closest one.
+
+## 1. Put it online
+
+1. Click **Deploy with Vercel** in the [README](../README.md) and log in with GitHub.
+2. When Vercel offers **Supabase**, accept it and pick the region closest to you. That's your database.
+3. For `APP_PASSWORD`, make up a password of at least 10 characters. Save it in your password manager.
+4. Click **Deploy** and wait for it to finish.
+5. Open your site. Enter the email you want to log in with and your `APP_PASSWORD`, then click **Make it mine**. Only the first person to do this becomes the owner.
+
+<details>
+<summary>Already have a Supabase project, or the Supabase step didn't show up?</summary>
+
+1. In Vercel, open your project and go to **Storage**. Connect Supabase there, then redeploy.
+2. Or use your own project. Add the values from [`.env.example`](../.env.example) under **Settings → Environment Variables** and redeploy.
+3. Without `POSTGRES_URL`, open the Supabase SQL editor, paste everything from [`supabase/setup.sql`](../supabase/setup.sql) and click **Run**.
+</details>
+
+## 2. Connect Instagram
+
+Use your main address (like `your-app.vercel.app`), not the long preview address of a single deployment.
+
+1. In the Instagram app, check that your account is **professional** (Creator or Business) and public.
+2. At [developers.facebook.com/apps](https://developers.facebook.com/apps), click **Create app**. Pick the use case for managing messages and content on Instagram, and connect your business portfolio. Create one if you don't have it.
+3. Open the Instagram use case and choose **API setup with Unified login**.
+4. Add the permissions `instagram_basic`, `instagram_manage_comments` and `instagram_manage_messages`.
+5. Create the login configuration when asked. Choose a **system-user token** that **never expires**.
+6. Connect your Instagram account, click **Generate token** and copy it. Meta shows it only once.
+7. Turn on **Webhook Subscription** next to your account.
+8. Open **App settings → Basic** and copy the **App secret**.
+9. Paste both into step 1 on your Setup page. It checks them with Meta and finds your account.
+
+## 3. Send comments to your site
+
+1. In your Meta app, open **Webhooks** and choose **Instagram**.
+2. Paste the **Callback URL** and **Verify token** from your Setup page and click **Verify and save**.
+3. Subscribe to `comments`, `messages` and `messaging_postbacks`.
+
+Your Setup page ticks this step by itself.
+
+## 4. Go live and try it
+
+1. On the Setup page, fill in your name and a public email. That creates your privacy page.
+2. Paste the two links it gives you into **App settings → Basic** and save.
+3. Switch the app to **Live**. Until then, only people you add as testers get DMs.
+4. Create an automation, then comment your keyword from **another** account. The app ignores your own comments.
+
+## 5. Turn on phone alerts (optional)
+
+Open **Account → Phone alerts** and click **Turn on alerts**. Install the free [ntfy](https://ntfy.sh) app, subscribe to the topic it shows and send a test. BWF-DM checks itself every morning and only writes when something needs you. The alerts go through ntfy.sh and never contain names or emails.
+
+You don't need Meta's App Review while the app only handles your own account.
+
+## Good to know about emails
+
+If you ask for emails, say what you'll use them for. Only send newsletters to people who were told about them, and delete anyone who asks: there's a **Delete** button next to each one.
+
+## If something goes wrong
+
+| What you see | What to do |
+|---|---|
+| "The database isn't ready" | In Vercel, check that Supabase is connected under **Storage**, then redeploy. |
+| "Token is invalid" | Generate a new token and paste it into step 1 of Setup. No redeploy needed. |
+| "App secret doesn't belong to the app" | You have more than one Meta app. Copy the secret from the one that made the token. |
+| Meta won't save the webhook | Copy both values again from your Setup page. Use your main address. |
+| Comments do nothing | Check that the app is **Live**, your account is public and **Webhook Subscription** is on. Then click **Turn on events** in the last step of Setup. |
+| The DM arrives but the button does nothing | Check that `messaging_postbacks` is subscribed in your Meta app. Some accounts also have a setting called **Allow access to messages**: search for it in Instagram's settings and turn it on. If yours doesn't have it, you don't need it. |
+| Meta says the privacy URL is invalid | Vercel's bot protection sometimes blocks Meta's checker. Put a copy of the two pages somewhere else, such as a free Cloudflare Worker, and use those links. |
+| A DM failed | Open **Analytics → Latest → Failed**. It shows Instagram's reason. |
+| Everything stopped after a quiet week | Supabase pauses free projects that aren't used. Open your project in Supabase and click **Restore**, then use catch-up. |
+| You forgot your password | In Supabase, open **Authentication → Users**, delete your user, then run `delete from app_state where key = 'owner';` in the SQL editor. Open your site and claim it again with `APP_PASSWORD`. Your automations stay. |
+
+## Deleting someone's data
+
+If a person asks you to delete their data, run this in the Supabase SQL editor with their username:
+
+```sql
+create temp table who as
+  select ig_user_id from ig_dm_log where username = 'their_username' and ig_user_id is not null
+  union select ig_user_id from contacts where username = 'their_username';
+delete from contacts   where ig_user_id in (select ig_user_id from who);
+delete from email_asks where ig_user_id in (select ig_user_id from who);
+delete from links      where ig_user_id in (select ig_user_id from who);
+delete from ig_dm_log  where ig_user_id in (select ig_user_id from who) or username = 'their_username';
+```
+
+Activity older than 12 months is deleted automatically when you use the dashboard.

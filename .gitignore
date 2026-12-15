@@ -1,0 +1,12 @@
+node_modules
+.next
+.vercel
+next-env.d.ts
+*.tsbuildinfo
+.env*
+!.env.example
+.superpowers
+
+# Favas's own notes and first database script (not needed to run the tool)
+docs/superpowers
+supabase/001_schema.sql

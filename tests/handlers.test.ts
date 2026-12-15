@@ -1,0 +1,261 @@
+import { beforeEach, expect, test, vi } from 'vitest'
+import { handleComment, handleMessage, handlePostback, pickReply, type Db, type LogEntry } from '@/lib/ig/handlers'
+import { findEmail } from '@/lib/ig/email'
+import type { Graph } from '@/lib/ig/graph'
+import type { Rule } from '@/lib/types'
+
+const base: Rule = {
+  id: 1, keyword: 'build', media_id: null, public_reply: 'Sent!', dm_text: 'Hey', button_label: 'Send it', delivery_text: 'Here', delivery_url: 'https://x.test/kit',
+  require_follow: false, follow_text: null, active: true, priority: 1, on_comment: true, on_dm: false, on_story: false, ask_email: false, email_text: null, track_clicks: false, dm_exact: false, once_a_day: false, created_at: '', updated_at: '',
+}
+const ok = { ok: true as const, data: {} }
+let rules: Rule[], log: LogEntry[], emails: Record<string, string>, asked: Record<string, number>, links: object[], graph: { [K in keyof Graph]: ReturnType<typeof vi.fn> }, db: Db
+const deps = () => ({ graph: graph as unknown as Graph, db, account: { id: 'me', username: 'Favas' }, origin: 'https://my.site' })
+const comment = (over = {}) => ({ kind: 'comment' as const, commentId: 'c1', mediaId: 'A', text: 'build', fromId: 'u1', username: 'fan', ...over })
+const tap = (payload = 'DELIVER:1', mid: string | null = 'mid1') => ({ kind: 'postback' as const, senderId: 'u1', payload, mid })
+const link = { text: 'Here\n\nhttps://x.test/kit' }
+
+beforeEach(() => {
+  rules = [{ ...base }]
+  log = []
+  emails = {}
+  asked = {}
+  links = []
+  const seen = new Set<string>()
+  graph = { privateReply: vi.fn(async () => ok), publicReply: vi.fn(async () => ok), sendDm: vi.fn(async () => ok), profile: vi.fn(async () => ({ ok: true, data: { username: 'fan', follows: true } })) } as never
+  db = {
+    getActiveRules: async () => rules.filter((r) => r.active),
+    getRule: async (id) => rules.find((r) => r.id === id) ?? null,
+    claim: async (k) => !seen.has(k) && Boolean(seen.add(k)),
+    claimForADay: async (k) => !seen.has(k) && Boolean(seen.add(k)),
+    release: async (k) => { seen.delete(k) },
+    log: async (r) => { log.push(r) },
+    hasEmail: async (u) => u in emails,
+    askEmail: async (u, id) => { asked[u] = id },
+    waitingFor: async (u) => asked[u] ?? null,
+    saveEmail: async (c) => { emails[c.ig_user_id] = c.email; delete asked[c.ig_user_id] },
+    createLink: async (l) => { links.push(l) },
+  }
+})
+
+test('sends the DM with a button, replies in public and logs it', async () => {
+  await handleComment(comment(), deps())
+  expect(graph.privateReply).toHaveBeenCalledExactlyOnceWith('c1', { attachment: { type: 'template', payload: { template_type: 'button', text: 'Hey', buttons: [{ type: 'postback', title: 'Send it', payload: 'DELIVER:1' }] } } })
+  expect(graph.publicReply).toHaveBeenCalledExactlyOnceWith('c1', 'Sent!')
+  expect(log).toEqual([{ event: 'comment_dm', status: 'sent', ig_user_id: 'u1', username: 'fan', comment_id: 'c1', media_id: 'A', keyword: 'build', rule_id: 1 }])
+})
+test('no button: the link goes in the first DM; no public reply when empty', async () => {
+  rules = [{ ...base, button_label: null, public_reply: null }]
+  await handleComment(comment(), deps())
+  expect(graph.privateReply).toHaveBeenCalledWith('c1', { text: 'Hey\n\nhttps://x.test/kit' })
+  expect(graph.publicReply).not.toHaveBeenCalled()
+})
+test('the same comment twice sends one DM', async () => {
+  await Promise.all([handleComment(comment(), deps()), handleComment(comment(), deps())])
+  expect(graph.privateReply).toHaveBeenCalledTimes(1)
+})
+test('no match, or my own comment: nothing happens', async () => {
+  await handleComment(comment({ text: 'nice' }), deps())
+  await handleComment(comment({ fromId: 'me' }), deps())
+  await handleComment(comment({ fromId: 'other-id', username: 'favas' }), deps())
+  expect(graph.privateReply).not.toHaveBeenCalled()
+  expect(log).toEqual([])
+})
+test('a refused DM is logged, with no public reply claiming it was sent', async () => {
+  graph.privateReply.mockResolvedValue({ ok: false, code: 190, message: 'Token expired' })
+  await handleComment(comment(), deps())
+  expect(graph.publicReply).not.toHaveBeenCalled()
+  expect(log).toMatchObject([{ event: 'error', status: 'failed', username: 'fan', rule_id: 1, detail: '{"message":"Token expired","code":190}' }])
+})
+test('a tap sends the link, once even if Meta repeats it', async () => {
+  await handlePostback(tap(), deps())
+  await handlePostback(tap(), deps())
+  expect(graph.sendDm).toHaveBeenCalledExactlyOnceWith('u1', link)
+  expect(log).toMatchObject([{ event: 'file_delivered', status: 'sent', username: 'fan' }])
+})
+test('follow gate: asks people who do not follow, then delivers after they do', async () => {
+  rules = [{ ...base, require_follow: true }]
+  graph.profile.mockResolvedValueOnce({ ok: true, data: { username: 'fan', follows: false } })
+  await handlePostback(tap(), deps())
+  const msg = graph.sendDm.mock.calls[0][1]
+  expect(msg.attachment.payload.text).toContain('@Favas')
+  expect(msg.attachment.payload.buttons).toEqual([{ type: 'postback', title: 'I followed ✅', payload: 'DELIVER:1' }])
+  await handlePostback(tap('DELIVER:1', 'mid2'), deps())
+  expect(graph.sendDm).toHaveBeenLastCalledWith('u1', link)
+  expect(log.map((l) => [l.event, l.status])).toEqual([['follow_gate', 'asked_to_follow'], ['file_delivered', 'sent']])
+})
+test('follow gate: a failed check counts as not following', async () => {
+  rules = [{ ...base, require_follow: true, follow_text: 'Follow first' }]
+  graph.profile.mockResolvedValue({ ok: false, message: 'x' })
+  await handlePostback(tap(), deps())
+  expect(graph.sendDm.mock.calls[0][1].attachment.payload.text).toBe('Follow first')
+})
+test('a paused rule still delivers; a deleted one is logged', async () => {
+  rules = [{ ...base, active: false }]
+  await handlePostback(tap(), deps())
+  expect(graph.sendDm).toHaveBeenCalledTimes(1)
+  await handlePostback(tap('DELIVER:99', 'mid2'), deps())
+  expect(graph.sendDm).toHaveBeenCalledTimes(1)
+  expect(log[1]).toMatchObject({ event: 'error', status: 'failed', detail: expect.stringContaining('rule_missing') })
+})
+test('other buttons are ignored', async () => {
+  for (const p of ['HELLO', 'DELIVER:', 'DELIVER:1x']) await handlePostback(tap(p, p), deps())
+  expect(graph.sendDm).not.toHaveBeenCalled()
+  expect(log).toEqual([])
+})
+test('a busy Instagram: the comment is let go, so catch-up can send it later', async () => {
+  graph.privateReply.mockResolvedValueOnce({ ok: false, code: 613, message: 'Too many calls' })
+  expect(await handleComment(comment(), deps())).toBe('limited')
+  expect(await handleComment(comment(), deps())).toBe('sent')
+})
+test('a refused comment is not tried again', async () => {
+  graph.privateReply.mockResolvedValueOnce({ ok: false, code: 10, message: 'No' })
+  expect(await handleComment(comment(), deps())).toBe('failed')
+  expect(await handleComment(comment(), deps())).toBe('skipped')
+})
+test('public replies rotate, one per line', async () => {
+  const lines = 'Sent!\n\n  Check your DMs \r\nDone'
+  expect([0, 0.4, 0.99].map((n) => pickReply(lines, () => n))).toEqual(['Sent!', 'Check your DMs', 'Done'])
+  expect(pickReply(' \n ')).toBeNull()
+  expect(pickReply(null)).toBeNull()
+})
+const message = (over = {}) => ({ kind: 'message' as const, senderId: 'u1', text: 'Build', mid: 'm9', on: 'dm' as const, ...over })
+test('a keyword in a DM gets the same answer, once', async () => {
+  rules = [{ ...base, on_dm: true }]
+  await handleMessage(message(), deps())
+  await handleMessage(message(), deps())
+  expect(graph.sendDm).toHaveBeenCalledTimes(1)
+  expect(graph.sendDm.mock.calls[0][1].attachment.payload.buttons[0].payload).toBe('DELIVER:1')
+  expect(graph.publicReply).not.toHaveBeenCalled()
+  expect(log).toMatchObject([{ event: 'keyword_dm', status: 'sent', username: 'fan', detail: 'dm' }])
+})
+test('DMs and story replies need their own switch, and my own messages are ignored', async () => {
+  rules = [{ ...base, on_story: true }]
+  await handleMessage(message(), deps())
+  await handleMessage(message({ on: 'story', senderId: 'me' }), deps())
+  expect(graph.sendDm).not.toHaveBeenCalled()
+  await handleMessage(message({ on: 'story' }), deps())
+  expect(graph.sendDm).toHaveBeenCalledTimes(1)
+  expect(log).toMatchObject([{ event: 'keyword_dm', detail: 'story' }])
+})
+
+test('finds an email in what people really type', () => {
+  expect(findEmail('Fan.Name+ig@Example.com')).toBe('fan.name+ig@example.com')
+  expect(findEmail('sure! its fan@example.co.in, thanks')).toBe('fan@example.co.in')
+  expect(findEmail('<fan@example.com>.')).toBe('fan@example.com')
+  for (const no of ['no thanks', 'fan@example', '@fan', 'fan @ example.com', '', 'a@b..com']) expect(findEmail(no)).toBeNull()
+})
+test('asks for an email after the tap, then sends the link once it arrives', async () => {
+  rules = [{ ...base, ask_email: true }]
+  await handlePostback(tap(), deps())
+  expect(graph.sendDm).toHaveBeenLastCalledWith('u1', { text: expect.stringContaining('email') })
+  expect(asked).toEqual({ u1: 1 })
+  await handleMessage(message({ text: 'ok it is Fan@example.com', mid: 'e1' }), deps())
+  await handleMessage(message({ text: 'ok it is Fan@example.com', mid: 'e1' }), deps())
+  expect(emails).toEqual({ u1: 'fan@example.com' })
+  expect(graph.sendDm).toHaveBeenLastCalledWith('u1', link)
+  expect(graph.sendDm).toHaveBeenCalledTimes(2)
+  expect(log.map((l) => l.event)).toEqual(['email_ask', 'email_saved', 'file_delivered'])
+  expect(JSON.stringify(log)).not.toContain('example.com"')
+})
+test('someone whose email we have goes straight to the link', async () => {
+  rules = [{ ...base, ask_email: true }]
+  emails = { u1: 'a@b.co' }
+  await handlePostback(tap(), deps())
+  expect(graph.sendDm).toHaveBeenCalledExactlyOnceWith('u1', link)
+})
+test('follow comes first, then the email', async () => {
+  rules = [{ ...base, ask_email: true, require_follow: true }]
+  graph.profile.mockResolvedValueOnce({ ok: true, data: { username: 'fan', follows: false } })
+  await handlePostback(tap(), deps())
+  expect(asked).toEqual({})
+  await handlePostback(tap('DELIVER:1', 'mid2'), deps())
+  expect(asked).toEqual({ u1: 1 })
+})
+test('while waiting: a mistyped email gets one nudge, a normal chat is left alone, a keyword still works', async () => {
+  rules = [{ ...base, ask_email: true, on_dm: true }]
+  asked = { u1: 1 }
+  await handleMessage(message({ text: 'how much does it cost?', mid: 'x1' }), deps())
+  expect(graph.sendDm).not.toHaveBeenCalled()
+  await handleMessage(message({ text: 'fan@example', mid: 'x2' }), deps())
+  expect(graph.sendDm).toHaveBeenCalledTimes(1)
+  await handleMessage(message({ text: 'build', mid: 'x3' }), deps())
+  expect(graph.sendDm.mock.calls[1][1].attachment.payload.buttons[0].payload).toBe('DELIVER:1')
+})
+test('an email from someone we never asked is just a message', async () => {
+  await handleMessage(message({ text: 'write me at fan@example.com', mid: 'x4' }), deps())
+  expect(emails).toEqual({})
+  expect(graph.sendDm).not.toHaveBeenCalled()
+})
+test('counted links: each person gets their own short link to the same place', async () => {
+  rules = [{ ...base, track_clicks: true }]
+  await handlePostback(tap(), deps())
+  const sent = graph.sendDm.mock.calls[0][1].text as string
+  const code = sent.match(/^Here\n\nhttps:\/\/my\.site\/go\/([\w-]{8,})$/)?.[1]
+  expect(code).toBeTruthy()
+  expect(links).toEqual([{ code, url: 'https://x.test/kit', rule_id: 1, ig_user_id: 'u1' }])
+})
+test('if a short link cannot be made, the real link goes out', async () => {
+  rules = [{ ...base, track_clicks: true, button_label: null }]
+  db.createLink = async () => { throw new Error('db down') }
+  await handleComment(comment(), deps())
+  expect(graph.privateReply).toHaveBeenCalledWith('c1', { text: 'Hey\n\nhttps://x.test/kit' })
+})
+test('Instagram unreachable: the comment is let go too, so nobody is lost', async () => {
+  graph.privateReply.mockResolvedValueOnce({ ok: false, message: 'timeout' })
+  expect(await handleComment(comment(), deps())).toBe('limited')
+  expect(await handleComment(comment(), deps())).toBe('sent')
+})
+test('a gated tap asks Instagram about the person only once', async () => {
+  rules = [{ ...base, require_follow: true }]
+  await handlePostback(tap(), deps())
+  expect(graph.profile).toHaveBeenCalledTimes(1)
+  expect(log).toMatchObject([{ event: 'file_delivered', username: 'fan' }])
+})
+test('a quick answer is never lost: the wait is noted before the question goes out', async () => {
+  rules = [{ ...base, ask_email: true }]
+  graph.sendDm.mockImplementationOnce(async () => { expect(asked).toEqual({ u1: 1 }); return ok })
+  await handlePostback(tap(), deps())
+  expect(graph.sendDm).toHaveBeenCalledTimes(1)
+})
+test('says what became of a message, so the Setup page can explain it', async () => {
+  rules = [{ ...base, on_dm: true }]
+  expect(await handleMessage(message({ text: 'please send me the build, thanks', mid: 'r1' }), deps())).toEqual({ result: 'sent', keyword: 'build' })
+  expect(await handleMessage(message({ on: 'story', mid: 'r2' }), deps())).toEqual({ result: 'off', keyword: 'build' })
+  expect(await handleMessage(message({ text: 'hello', mid: 'r3' }), deps())).toEqual({ result: 'no keyword' })
+  expect(await handleMessage(message({ text: 'building', mid: 'r4' }), deps())).toEqual({ result: 'no keyword' })
+  graph.sendDm.mockResolvedValueOnce({ ok: false, code: 10, message: 'No' })
+  expect(await handleMessage(message({ mid: 'r5' }), deps())).toEqual({ result: 'failed', keyword: 'build' })
+})
+test('a chat with the keyword inside is left alone when DMs need it on its own', async () => {
+  rules = [{ ...base, on_dm: true, dm_exact: true }]
+  expect(await handleMessage(message({ text: 'I want to build a website', mid: 'q1' }), deps())).toEqual({ result: 'sentence', keyword: 'build' })
+  expect(graph.sendDm).not.toHaveBeenCalled()
+  expect(await handleMessage(message({ text: 'Build!', mid: 'q2' }), deps())).toEqual({ result: 'sent', keyword: 'build' })
+})
+test('one DM a day: more comments from the same person get nothing more', async () => {
+  rules = [{ ...base, once_a_day: true }]
+  expect(await Promise.all(['a', 'b', 'c'].map((commentId) => handleComment(comment({ commentId }), deps())))).toEqual(['sent', 'skipped', 'skipped'])
+  expect(graph.privateReply).toHaveBeenCalledTimes(1)
+  expect(graph.publicReply).toHaveBeenCalledTimes(1)
+  expect(log.map((l) => l.event).sort()).toEqual(['comment_dm', 'repeat', 'repeat'])
+  expect(await handleComment(comment({ commentId: 'd', fromId: 'u2', username: 'other' }), deps())).toBe('sent')
+})
+test('one DM a day is counted per automation, and not for DMs: whoever asks again in a chat wants it', async () => {
+  rules = [{ ...base, once_a_day: true, on_dm: true }, { ...base, id: 2, keyword: 'prompt', once_a_day: true }]
+  await handleComment(comment(), deps())
+  expect(await handleComment(comment({ commentId: 'c2', text: 'prompt' }), deps())).toBe('sent')
+  expect(await handleMessage(message(), deps())).toMatchObject({ result: 'sent' })
+  expect(await handleMessage(message({ mid: 'again' }), deps())).toMatchObject({ result: 'sent' })
+})
+test('a DM that failed does not use up the day', async () => {
+  rules = [{ ...base, once_a_day: true }]
+  graph.privateReply.mockResolvedValueOnce({ ok: false, code: 10, message: 'No' })
+  expect(await handleComment(comment(), deps())).toBe('failed')
+  expect(await handleComment(comment({ commentId: 'c2' }), deps())).toBe('sent')
+})
+test('the log names the keyword they used', async () => {
+  rules = [{ ...base, keyword: 'build, kit' }]
+  await handleComment(comment({ text: 'kit please' }), deps())
+  expect(log[0].keyword).toBe('kit')
+})

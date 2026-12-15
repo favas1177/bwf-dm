@@ -1,0 +1,43 @@
+# BWF-DM
+
+Free, self-hosted comment-to-DM tool by @buildwithfavas. One Next.js app on Vercel over Supabase: it receives Meta's webhook, sends the DMs and holds the dashboard. Each creator runs their own copy.
+
+| Task | Go to |
+|---|---|
+| Instagram logic (matching, DM flow, catch-up, Graph API) | `lib/ig/` (pure parts are tested in `tests/`) |
+| Webhook | `app/api/webhook/route.ts`, then `lib/ig/process.ts` |
+| Meta keys and settings (encrypted in the database) | `lib/config.ts` |
+| Guided setup | `lib/setup.ts` (which step is next), `app/(app)/setup/`, `app/setup-actions.ts` |
+| Daily check and phone alerts | `lib/daily.ts`, `lib/alert.ts` (ntfy.sh), `vercel.json` |
+| Counted links | `app/go/[code]/route.ts`, `linkFor` in `lib/ig/handlers.ts` |
+| Numbers and charts | `lib/report.ts` (maths, tested), `dm_report()` in `supabase/setup.sql`, `components/Columns.tsx` (plain HTML, no script) |
+| First login on a fresh site | `lib/claim.ts`, `app/welcome/` |
+| Database | `supabase/setup.sql`, run by `scripts/migrate.mjs` before every build. Must stay safe to run again. |
+| Look | `app/globals.css`. Brand "Mono": black, off-white ink, no accent colour, dark only. |
+
+- `getState()` throws on a database error; null only means "never saved". Never treat an error as empty before saving.
+- The login check lives in `proxy.ts`. Its matcher must stay exact: a page it doesn't cover is open to anyone.
+- Security headers are in `next.config.ts`. A new outside service in the browser needs an entry there.
+- Run `npm test` and `npm run build` before committing.
+- Never commit `.env.local` or print a secret.
+- Anything using `supabaseAdmin()` skips row-level security: check `isOwner()` first if a visitor can trigger it.
+- Keep it light: no UI or chart libraries, no Supabase code in the browser. Pages must not wait for Instagram.
+- Must work on Vercel's free plan: no jobs more often than once a day, no request over 60 seconds.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->
