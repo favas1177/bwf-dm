@@ -6,8 +6,8 @@ Meta, Vercel and Supabase move their buttons around. If a name here doesn't matc
 
 ## 1. Put it online
 
-1. Click **Deploy with Vercel** in the [README](../README.md) and log in with GitHub.
-2. When Vercel offers **Supabase**, accept it and pick the region closest to you. That's your database.
+1. Click **Deploy with Vercel** in the [README](../README.md) and log in with GitHub. If you land on a general "New Project" page afterwards, go back and click the button again.
+2. When Vercel offers **Supabase**, click **Add**, accept the terms and choose the **Free Plan**. Leave the region on **Washington**, even if you live far away: Vercel runs your site there, and every page is faster when the database is next to it. That's your database.
 3. For `APP_PASSWORD`, make up a password of at least 10 characters. Save it in your password manager.
 4. Click **Deploy** and wait for it to finish.
 5. Open your site. Enter the email you want to log in with and your `APP_PASSWORD`, then click **Make it mine**. Only the first person to do this becomes the owner.

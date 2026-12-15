@@ -4,6 +4,7 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { CopyField } from '@/components/CopyField'
 import { ConnectForm, EventsButton, LegalForm, Waiting } from '@/components/SetupForms'
+import { originOf } from '@/lib/origin'
 import { isOwner } from '@/lib/owner'
 import { buildSteps, explainMessage, pulseOf, type Step } from '@/lib/setup'
 import { timeAgo } from '@/lib/types'
@@ -51,8 +52,7 @@ export default async function SetupPage() {
   const seen = pulseOf(facts.verifiedAt, facts.lastWebhook, facts.lastBadSignature)
   const [connect, webhook, live, test] = steps
   const left = steps.filter((s) => s.state !== 'done').length
-  const h = await headers()
-  const origin = `${h.get('x-forwarded-proto') ?? 'https'}://${h.get('x-forwarded-host') ?? h.get('host')}`
+  const origin = originOf(await headers())
 
   return (
     <>
