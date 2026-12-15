@@ -20,7 +20,7 @@ export function GateForm({ fresh }: { fresh: boolean }) {
     <main className="gate split">
       <form className="card" action={action}>
         <h1 style={{ lineHeight: 1 }}><Mark /></h1>
-        <p>{fresh ? 'It’s live. Make it yours: choose the email you’ll log in with, and type the APP_PASSWORD from your deploy.' : 'Someone comments your keyword. They get your link in a DM.'}</p>
+        <p>{fresh ? 'It’s live. Make it yours: type any email of yours, and the APP_PASSWORD you made up when you deployed. You’ll log in with both.' : 'Someone comments your keyword. They get your link in a DM.'}</p>
         <div className="field"><label htmlFor="email">Email</label><input id="email" name="email" type="email" autoComplete="username" required defaultValue={state.email} key={state.email} /></div>
         <div className="field"><label htmlFor="password">Password</label><input id="password" name="password" type="password" autoComplete="current-password" required /></div>
         {state.error || state.done ? <p className={`note${state.error ? ' bad' : ''}`} role="status">{state.error ?? state.done}</p> : null}

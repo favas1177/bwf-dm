@@ -10,7 +10,7 @@ Meta, Vercel and Supabase move their buttons around. If a name here doesn't matc
 2. When Vercel offers **Supabase**, click **Add**, accept the terms and choose the **Free Plan**. Leave the region on **Washington**, even if you live far away: Vercel runs your site there, and every page is faster when the database is next to it. That's your database.
 3. For `APP_PASSWORD`, make up a password of at least 10 characters. Save it in your password manager.
 4. Click **Deploy** and wait for it to finish.
-5. Open your site. Enter the email you want to log in with and your `APP_PASSWORD`, then click **Make it mine**. Only the first person to do this becomes the owner.
+5. Open your site. Type any email of yours and the `APP_PASSWORD` you made up, then click **Make it mine**. Only the first person to do this becomes the owner.
 
 <details>
 <summary>Already have a Supabase project, or the Supabase step didn't show up?</summary>
