@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { deleteEmail } from '@/app/actions'
 import { DeleteEmail } from '@/components/DeleteEmail'
+import { Glow } from '@/components/Glow'
 import { supabaseServer } from '@/lib/supabase/server'
 import { timeAgo, type Contact } from '@/lib/types'
 
@@ -13,6 +14,7 @@ export default async function EmailsPage() {
   const total = count ?? people.length
   return (
     <>
+      <Glow tone="#12a06e" />
       <Link className="back" href="/activity">← Analytics</Link>
       <header className="head">
         <div>
@@ -34,7 +36,7 @@ export default async function EmailsPage() {
       ) : (
         <div className="empty">
           <h2>No emails yet</h2>
-          <p>Open an automation that has a button and tick “Ask for their email”. People type it in the chat, then get the link.</p>
+          <p>Open an automation that has a button and switch on “Ask for their email”. People type it in the chat, then get the link.</p>
           <Link className="btn" href="/">Open automations</Link>
         </div>
       )}

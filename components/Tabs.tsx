@@ -2,28 +2,27 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
+import { Icon, type IconName } from './Icon'
 
-const TABS = [
-  { href: '/', label: 'Home', icon: 'M4 5h16v11H10l-5 4v-4H4zM8 9h8M8 12.500h5' },
-  { href: '/posts', label: 'Posts', icon: 'M4 4h7v16H4zM14 4h6v7h-6zM14 14h6v6h-6z' },
-  { href: '/activity', label: 'Analytics', icon: 'M5 20v-7M12 20V5M19 20v-11' },
-  { href: '/setup', label: 'Setup', icon: 'M4 7l2 2 3.500-4M4 17l2 2 3.500-4M13 7h7M13 17h7' },
-  { href: '/account', label: 'Account', icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1.500-4 4.500-6 8-6s6.500 2 8 6' },
+const TABS: { href: string; label: string; icon: IconName; also?: string[] }[] = [
+  { href: '/', label: 'Home', icon: 'home', also: ['/rules'] },
+  { href: '/posts', label: 'Posts', icon: 'posts' },
+  { href: '/activity', label: 'Analytics', icon: 'analytics', also: ['/emails'] },
+  { href: '/account', label: 'Account', icon: 'account', also: ['/setup'] },
 ]
 
-export function Tabs() {
+// A floating bar on phones, a row at the top on computers.
+export function Tabs({ alert }: { alert: boolean }) {
   const path = usePathname()
+  const link = (t: (typeof TABS)[number]) => {
+    const current = (t.href === '/' ? path === '/' : path.startsWith(t.href)) || t.also?.some((p) => path.startsWith(p))
+    return <Link key={t.href} href={t.href} aria-current={current ? 'page' : undefined}><Icon name={t.icon} size={23} /><span>{t.label}</span>{alert && t.href === '/account' ? <i className="dot" title="Setup isn’t finished" /> : null}</Link>
+  }
   return (
-    <nav className="tabs" aria-label="Main">
-      {TABS.map((t) => {
-        const current = t.href === '/' ? path === '/' || path.startsWith('/rules') : path.startsWith(t.href) || (t.href === '/activity' && path.startsWith('/emails'))
-        return (
-          <Link key={t.href} href={t.href} aria-current={current ? 'page' : undefined}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={t.icon} /></svg>
-            {t.label}
-          </Link>
-        )
-      })}
+    <nav className="dock" aria-label="Main">
+      {TABS.slice(0, 2).map(link)}
+      <Link href="/rules/new" className="new" aria-label="New automation"><Icon name="plus" size={25} /><span>New</span></Link>
+      {TABS.slice(2).map(link)}
     </nav>
   )
 }

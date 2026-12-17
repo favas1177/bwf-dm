@@ -37,7 +37,7 @@ export function CatchUp({ ruleId }: { ruleId: number }) {
 
   const total = missed?.items.length ?? 0
   return (
-    <section aria-live="polite">
+    <section className="catch" aria-live="polite">
       <h2>Catch up on missed comments</h2>
       <p className="muted">Finds people who wrote your keyword in the last 7 days and never got a DM. Nothing is sent until you say so.</p>
 

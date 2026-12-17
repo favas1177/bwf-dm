@@ -34,6 +34,12 @@ alter table public.ig_rules add column if not exists track_clicks boolean not nu
 alter table public.ig_rules add column if not exists dm_exact     boolean not null default false;
 -- However often someone comments, they get one DM a day from this automation
 alter table public.ig_rules add column if not exists once_a_day   boolean not null default false;
+-- Two or three buttons that each send their own link: [{title, text, url, words}]
+alter table public.ig_rules add column if not exists choices      jsonb not null default '[]';
+alter table public.ig_rules add column if not exists ends_at      timestamptz;
+alter table public.ig_rules add column if not exists ended_text   text;
+-- Not live yet, but answers the owner's test account
+alter table public.ig_rules add column if not exists testing      boolean not null default false;
 
 -- ─────────────────────────────────────────────
 -- Posts: your newest posts, copied from Instagram
@@ -115,6 +121,9 @@ create table if not exists public.links (
 );
 
 -- Small facts the app remembers: the owner, your Meta keys (encrypted), the last webhook
+alter table public.email_asks add column if not exists choice smallint;
+alter table public.links      add column if not exists choice text;
+
 create table if not exists public.app_state (
   key        text primary key,
   value      jsonb,
@@ -207,6 +216,28 @@ returns jsonb language sql stable set search_path = '' as $$
 $$;
 revoke all on function public.dm_report(integer, text) from public, anon;
 grant execute on function public.dm_report(integer, text) to authenticated, service_role;
+
+-- One automation's results, counted in people: who got the DM, which button they chose, who opened the link.
+create or replace function public.rule_report(rule bigint, days integer)
+returns jsonb language sql stable set search_path = '' as $$
+  with seen as (
+    select l.event, l.detail, coalesce(l.ig_user_id, l.username, l.id::text) as person
+    from public.ig_dm_log l
+    where l.rule_id = rule and l.created_at >= now() - make_interval(days => least(greatest(days, 1), 365))
+  )
+  select jsonb_build_object(
+    'got',    (select count(distinct person) from seen where event in ('comment_dm', 'keyword_dm')),
+    'chose',  (select count(distinct person) from seen where event = 'choice'),
+    'sent',   (select count(distinct person) from seen where event = 'file_delivered'),
+    'opened', (select count(distinct person) from seen where event = 'link_click'),
+    'emails', (select count(distinct person) from seen where event = 'email_saved'),
+    'choices', (select coalesce(jsonb_agg(c), '[]') from (
+      select detail as title, count(distinct person) filter (where event = 'choice') as chose, count(distinct person) filter (where event = 'link_click') as opened
+      from seen where event in ('choice', 'link_click') and detail is not null group by 1) c)
+  )
+$$;
+revoke all on function public.rule_report(bigint, integer) from public, anon;
+grant execute on function public.rule_report(bigint, integer) to authenticated, service_role;
 
 -- Let the API see new columns straight away
 notify pgrst, 'reload schema';

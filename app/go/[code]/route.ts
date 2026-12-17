@@ -12,7 +12,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
   const { code } = await params
   if (!/^[\w-]{8,24}$/.test(code)) return gone()
   const db = supabaseAdmin()
-  const { data: link } = await db.from('links').select('url, rule_id, ig_user_id, clicked_at').eq('code', code).maybeSingle()
+  const { data: link } = await db.from('links').select('*').eq('code', code).maybeSingle()
   if (!link || !/^https?:\/\//i.test(link.url)) return gone()
 
   if (!link.clicked_at && !isRobot(request.headers.get('user-agent'))) {
@@ -21,10 +21,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
       const { data: first } = await db.from('links').update({ clicked_at: new Date().toISOString() }).eq('code', code).is('clicked_at', null).select('code')
       if (!first?.length) return
       const [{ data: rule }, { data: seen }] = await Promise.all([
-        db.from('ig_rules').select('keyword, media_id').eq('id', link.rule_id).maybeSingle(),
+        db.from('ig_rules').select('*').eq('id', link.rule_id).maybeSingle(),
         db.from('ig_dm_log').select('username').eq('ig_user_id', link.ig_user_id ?? '').not('username', 'is', null).order('created_at', { ascending: false }).limit(1),
       ])
-      await db.from('ig_dm_log').insert({ event: 'link_click', status: 'opened', ig_user_id: link.ig_user_id, username: seen?.[0]?.username, rule_id: link.rule_id, keyword: rule && whichKeyword('', rule.keyword), media_id: rule?.media_id })
+      if (rule?.testing && !rule.active) return // the owner trying it out
+      await db.from('ig_dm_log').insert({ event: 'link_click', status: 'opened', ...(link.choice ? { detail: link.choice } : {}), ig_user_id: link.ig_user_id, username: seen?.[0]?.username, rule_id: link.rule_id, keyword: rule && whichKeyword('', rule.keyword), media_id: rule?.media_id })
     })
   }
   return new Response(null, { status: 302, headers: { Location: link.url, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } })

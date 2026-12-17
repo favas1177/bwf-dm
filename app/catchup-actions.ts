@@ -1,5 +1,6 @@
 'use server'
 
+import { listening } from '@/lib/ig/choices'
 import { revalidatePath } from 'next/cache'
 import { headers } from 'next/headers'
 import { pickMissed, type Found } from '@/lib/ig/catchup'
@@ -51,7 +52,7 @@ export async function findMissed(ruleId: number): Promise<Missed> {
     if ((await isOwner()) !== true) return { ...none, error: 'Log in again, then retry.' }
     const run = await getRuntime(originOf(await headers()))
     if (!run) return { ...none, error: 'Connect Instagram on the Setup page first.' }
-    const rules = await run.db.getActiveRules()
+    const rules = listening(await run.db.getActiveRules())
     const rule = rules.find((r) => r.id === ruleId)
     if (!rule) return { ...none, error: 'Switch this automation on first.' }
 
@@ -88,7 +89,7 @@ export async function sendMissed(ruleId: number, batch: Found[]): Promise<{ sent
   try {
     if ((await isOwner()) !== true) return { ...total, error: 'Log in again, then retry.' }
     const run = await getRuntime(originOf(await headers()))
-    const rule = (await run?.db.getActiveRules())?.find((r) => r.id === ruleId)
+    const rule = listening((await run?.db.getActiveRules()) ?? []).find((r) => r.id === ruleId)
     if (!run || !rule) return { ...total, error: 'This automation is switched off.' }
     for (const c of batch.slice(0, 10)) {
       const outcome = await deliverComment({ kind: 'comment', ...c }, rule, run)

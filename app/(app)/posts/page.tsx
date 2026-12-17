@@ -2,6 +2,8 @@ import type { Metadata } from 'next'
 import { headers } from 'next/headers'
 import Link from 'next/link'
 import { refreshPosts } from '@/app/actions'
+import { Glow } from '@/components/Glow'
+import { Icon } from '@/components/Icon'
 import { Thumb } from '@/components/Thumb'
 import { titleOf } from '@/lib/ig/match'
 import { keepPostsFresh } from '@/lib/posts'
@@ -43,14 +45,15 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
+      <Glow tone="#b83a86" />
       <header className="head">
         <div>
           <h1>Posts</h1>
           {all.length ? <p>{everywhere.length
-            ? <>These keywords work on all of them: {everywhere.map((r, i) => <span key={r.id}>{i ? ', ' : ''}<Link href={`/rules/${r.id}`}>{r.keyword}</Link></span>)}</>
-            : 'Give a reel its own keyword, and everyone who comments it gets your link.'}</p> : null}
+            ? <>Work on every reel: {everywhere.map((r, i) => <span key={r.id}>{i ? ', ' : ''}<Link href={`/rules/${r.id}`}>{titleOf(r.keyword)}</Link></span>)}</>
+            : `${all.length - without.length} of ${all.length} reels send a DM`}</p> : null}
         </div>
-        <form action={refreshPosts}><button className="btn quiet" type="submit">Refresh</button></form>
+        <form action={refreshPosts}><button className="link" type="submit">Refresh</button></form>
       </header>
 
       {all.length === 0 ? (
@@ -61,25 +64,20 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
         </div>
       ) : (
         <>
-          <nav className="filters" aria-label="Show">
-            {VIEWS.map((v) => <Link key={v.key} href={v.key === 'newest' ? '/posts' : `/posts?view=${v.key}`} aria-current={v.key === view ? 'true' : undefined}>{v.label}{v.key === 'without' ? ` (${without.length})` : ''}</Link>)}
+          <nav className="words" aria-label="Show">
+            {VIEWS.map((v) => <Link key={v.key} href={v.key === 'newest' ? '/posts' : `/posts?view=${v.key}`} aria-current={v.key === view ? 'true' : undefined}>{v.label}</Link>)}
           </nav>
           {shown.length ? (
             <div className="wall">
               {shown.map(({ post: p, own, sent }) => (
                 <article key={p.media_id} className="reel">
-                  <a className="pic" href={p.link ?? '#'} target="_blank" rel="noreferrer" aria-label={`Open on Instagram: ${p.caption_preview ?? ''}`}>
+                  <Link className="pic" href={own.length ? `/rules/${own[0].id}` : `/rules/new?media=${p.media_id}`} aria-label={`${own.length ? `Open ${titleOf(own[0].keyword)}` : 'Add a keyword'}: ${p.caption_preview ?? 'a reel'}`}>
                     <Thumb post={p} />
-                    {sent ? <span className="sent"><b>{sent.toLocaleString('en-IN')}</b> {sent === 1 ? 'DM' : 'DMs'}</span> : null}
-                  </a>
-                  {own.length ? (
-                    <div className="tags">
-                      {own.map((r) => <Link key={r.id} href={`/rules/${r.id}`}>{titleOf(r.keyword)}</Link>)}
-                      <Link className="plus" href={`/rules/new?media=${p.media_id}`} aria-label="Add another keyword">+</Link>
-                    </div>
-                  ) : <Link className="add" href={`/rules/new?media=${p.media_id}`}>Add keyword</Link>}
+                    {own.length ? <span className="word">{titleOf(own[0].keyword)}{own.length > 1 ? ` +${own.length - 1}` : ''}</span> : <span className="plus"><Icon name="plus" size={18} /></span>}
+                    {sent ? <span className="sent">{sent.toLocaleString('en-IN')}</span> : null}
+                  </Link>
                   <p className="text">{p.caption_preview}</p>
-                  {p.posted_at ? <p className="hint">{new Date(p.posted_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: zone })}</p> : null}
+                  <p className="hint">{p.posted_at ? new Date(p.posted_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: zone }) : ''}{p.link ? <a href={p.link} target="_blank" rel="noreferrer">Instagram</a> : null}</p>
                 </article>
               ))}
             </div>

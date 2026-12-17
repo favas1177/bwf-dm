@@ -70,3 +70,12 @@ export function byWeek(days: { day: string; dms: number }[]) {
   }
   return weeks
 }
+
+export type RuleReport = { got: number; chose: number; sent: number; opened: number; emails: number; choices: { title: string; chose: number; opened: number }[] }
+
+// One bar per button, biggest first. Buttons that were renamed or removed keep their numbers.
+export function tally(titles: string[], r: RuleReport) {
+  const rows = titles.map((title) => ({ title, chose: 0, opened: 0, gone: false, ...r.choices.find((c) => c.title === title) }))
+  const gone = r.choices.filter((c) => c.chose && !titles.includes(c.title)).map((c) => ({ ...c, gone: true }))
+  return [...rows, ...gone].map((c) => ({ ...c, share: r.chose ? Math.min(100, Math.round((c.chose / r.chose) * 100)) : 0 })).sort((a, b) => b.chose - a.chose)
+}

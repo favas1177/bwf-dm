@@ -1,3 +1,6 @@
+// One button of an automation that asks people to choose.
+export type Choice = { title: string; text: string; url: string; words: string } // words: what people may type instead of tapping
+
 export type Rule = {
   id: number
   keyword: string
@@ -19,6 +22,10 @@ export type Rule = {
   track_clicks: boolean
   dm_exact: boolean
   once_a_day: boolean
+  choices: Choice[] // two or three buttons, each with its own link. Empty: the single button above
+  ends_at: string | null
+  ended_text: string | null // what people get after the end date. Empty: nothing
+  testing: boolean // while not active: only the owner's test account gets an answer
   created_at: string
   updated_at: string
 }
@@ -36,7 +43,7 @@ export type Post = {
 export type LogRow = {
   id: number
   created_at: string
-  event: 'comment_dm' | 'keyword_dm' | 'file_delivered' | 'link_click' | 'follow_gate' | 'email_ask' | 'email_saved' | 'repeat' | 'error' | string
+  event: 'comment_dm' | 'keyword_dm' | 'file_delivered' | 'link_click' | 'follow_gate' | 'email_ask' | 'email_saved' | 'repeat' | 'choice' | 'ended' | 'test' | 'error' | string
   status: string
   ig_user_id: string | null
   username: string | null

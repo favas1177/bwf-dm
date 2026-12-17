@@ -5,6 +5,7 @@ import type { ReactNode } from 'react'
 import { CopyField } from '@/components/CopyField'
 import { ConnectForm, EventsButton, LegalForm, Waiting } from '@/components/SetupForms'
 import { originOf } from '@/lib/origin'
+import { Glow } from '@/components/Glow'
 import { isOwner } from '@/lib/owner'
 import { buildSteps, explainMessage, pulseOf, type Step } from '@/lib/setup'
 import { timeAgo } from '@/lib/types'
@@ -56,6 +57,8 @@ export default async function SetupPage() {
 
   return (
     <>
+      <Glow tone="#3550ff" />
+      <Link className="back" href="/account">← Account</Link>
       <header className="head">
         <div>
           <h1>Setup</h1>

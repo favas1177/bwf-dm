@@ -13,8 +13,13 @@ Free, self-hosted comment-to-DM tool by @buildwithfavas. One Next.js app on Verc
 | Numbers and charts | `lib/report.ts` (maths, tested), `dm_report()` in `supabase/setup.sql`, `components/Columns.tsx` (plain HTML, no script) |
 | First login on a fresh site | `lib/claim.ts`, `app/welcome/` |
 | Database | `supabase/setup.sql`, run by `scripts/migrate.mjs` before every build. Must stay safe to run again. |
-| Look | `app/globals.css`. Brand "Mono": black, off-white ink, no accent colour, dark only. |
+| The editor | `components/Editor.tsx`: the chat is the form. It works on a `Draft` (`lib/draft.ts`); `app/actions.ts` checks and saves it |
+| Choice buttons, typed answers, end dates | `lib/ig/choices.ts`, then `deliver()` in `lib/ig/handlers.ts` |
+| Two automations with the same word | `lib/ig/clash.ts` |
+| Recipes (sharing an automation) | `lib/recipe.ts`. A pasted recipe is untrusted: `fromRecipe` checks every field. Links never go in. |
+| Look | `app/globals.css`, "Glow": near-black, dark only, one soft light per page (`components/Glow.tsx`). No blur, no video, no UI library. |
 
+- A new column must be optional everywhere: people deploy before they run `setup.sql`. `saveRule` drops unknown columns, or refuses when the option would change what people get.
 - `getState()` throws on a database error; null only means "never saved". Never treat an error as empty before saving.
 - The login check lives in `proxy.ts`. Its matcher must stay exact: a page it doesn't cover is open to anyone.
 - Security headers are in `next.config.ts`. A new outside service in the browser needs an entry there.

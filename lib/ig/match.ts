@@ -16,7 +16,7 @@ export function titleOf(keyword: string): string {
 // Letters, numbers and the marks that belong to them (Malayalam and Hindi vowel signs, joiners). The rest separates words.
 const words = (s: string) => s.normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}\p{M}‌‍]+/gu, ' ').trim()
 
-function contains(text: string, keyword: string) {
+export function contains(text: string, keyword: string) {
   const kw = words(keyword)
   if (kw) return ` ${words(text)} `.includes(` ${kw} `)
   const symbol = normalizeKeyword(keyword) // an emoji, for example

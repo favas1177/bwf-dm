@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { byWeek, change, dayList, funnel, niceMax, peakHour, ranked, totals, type Daily } from '@/lib/report'
+import { byWeek, change, dayList, funnel, niceMax, peakHour, ranked, tally, totals, type Daily } from '@/lib/report'
 import type { Rule, Stat } from '@/lib/types'
 
 const now = Date.parse('2026-01-10T20:00:00Z') // already the 11th in India
@@ -50,4 +50,11 @@ test('weeks end today and lose nothing', () => {
   expect(weeks).toHaveLength(13)
   expect(weeks.at(-1)).toEqual({ from: '2026-01-04', to: '2026-01-10', dms: 7 })
   expect(weeks.reduce((n, w) => n + w.dms, 0)).toBe(90)
+})
+
+test('every button gets a bar, renamed ones keep their numbers', () => {
+  const r = { got: 12, chose: 10, sent: 10, opened: 5, emails: 0, choices: [{ title: 'Android', chose: 6, opened: 4 }, { title: 'Old', chose: 2, opened: 0 }] }
+  expect(tally(['iPhone', 'Android'], r)).toEqual([
+    { title: 'Android', chose: 6, opened: 4, gone: false, share: 60 }, { title: 'Old', chose: 2, opened: 0, gone: true, share: 20 }, { title: 'iPhone', chose: 0, opened: 0, gone: false, share: 0 },
+  ])
 })

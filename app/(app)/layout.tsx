@@ -1,33 +1,24 @@
-import { signOut } from '@/app/auth-actions'
-import { MadeBy } from '@/components/MadeBy'
+import Link from 'next/link'
 import { Mark } from '@/components/Mark'
 import { Tabs } from '@/components/Tabs'
 import type { IgAccount } from '@/lib/ig/graph'
 import { getState, supabaseAdmin } from '@/lib/supabase/admin'
 import { secretKey } from '@/lib/supabase/keys'
 
-async function username() {
-  if (!secretKey()) return ''
-  return (await getState<IgAccount>(supabaseAdmin(), 'account').catch(() => null))?.username ?? ''
+async function facts() {
+  if (!secretKey()) return { name: '', working: false }
+  const db = supabaseAdmin()
+  const [account, seen] = await Promise.all([getState<IgAccount>(db, 'account').catch(() => null), getState(db, 'last_webhook_at').catch(() => true)])
+  return { name: account?.username ?? '', working: Boolean(seen) }
 }
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const name = await username()
+  const { name, working } = await facts()
   return (
     <div className="shell">
-      <div className="side">
-        <Mark />
-        {name ? <p className="account">@{name}</p> : null}
-        <Tabs />
-        <div className="side-foot">
-          <form action={signOut}><button className="plain" type="submit">Log out</button></form>
-          <MadeBy />
-        </div>
-      </div>
-      <main className="main">
-        <div className="topbar"><Mark />{name ? <span>@{name}</span> : null}</div>
-        {children}
-      </main>
+      <div className="top"><Link href="/" aria-label="BWF-DM, home"><Mark /></Link>{name ? <span>@{name}</span> : null}</div>
+      <Tabs alert={!working} />
+      <main className="main">{children}</main>
     </div>
   )
 }

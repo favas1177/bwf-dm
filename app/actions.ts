@@ -2,78 +2,135 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { keywordsOf, normalizeKeywords } from '@/lib/ig/match'
-import { toPriority, tooLong } from '@/lib/limits'
+import { hasEnded, MAX_CHOICES } from '@/lib/ig/choices'
+import { clash } from '@/lib/ig/clash'
+import { keywordsOf, normalizeKeywords, titleOf } from '@/lib/ig/match'
+import { tooLong } from '@/lib/limits'
 import { isOwner } from '@/lib/owner'
 import { syncPostsIfStale } from '@/lib/posts'
+import { setState, supabaseAdmin } from '@/lib/supabase/admin'
 import { supabaseServer } from '@/lib/supabase/server'
+import type { Choice, Rule } from '@/lib/types'
 
-export type SaveState = { error?: string; saved?: boolean; note?: string }
+export type SaveState = {
+  error?: string
+  choice?: number // which button the error is about
+  clash?: { keyword: string; other: string } // another automation answers the same word: ask who goes first
+  saved?: 'live' | 'test' | 'saved'
+  at?: number // tells one save from the next
+  note?: string
+}
 
 const text = (v: FormDataEntryValue | null) => {
   const s = typeof v === 'string' ? v.trim() : ''
   return s === '' ? null : s
 }
 
+const isLink = (url: string) => /^https?:\/\/\S+$/i.test(url)
+
+function readChoices(v: FormDataEntryValue | null): Choice[] {
+  try {
+    const list = JSON.parse(String(v ?? '[]')) as Partial<Choice>[]
+    return list.slice(0, MAX_CHOICES).map((c) => ({ title: String(c.title ?? '').trim(), text: String(c.text ?? '').trim(), url: String(c.url ?? '').trim(), words: normalizeKeywords(String(c.words ?? '')) }))
+  } catch {
+    return []
+  }
+}
+
+// `go`: live, test (only the owner's second account gets an answer), or save as it is.
 export async function saveRule(_prev: SaveState, form: FormData): Promise<SaveState> {
-  const id = text(form.get('id'))
+  const id = Number(text(form.get('id')) ?? 0), go = form.get('go'), direct = form.get('direct') === 'on'
   const keyword = normalizeKeywords(text(form.get('keyword')) ?? '')
   const dm_text = text(form.get('dm_text'))
-  const button_label = text(form.get('button_label'))
-  const delivery_url = text(form.get('delivery_url'))
-
+  const buttons = readChoices(form.get('choices')), first = buttons[0]
+  const ends_at = text(form.get('ends_at'))
   const where = { on_comment: form.get('on_comment') === 'on', on_dm: form.get('on_dm') === 'on', on_story: form.get('on_story') === 'on' }
 
   if (!where.on_comment && !where.on_dm && !where.on_story) return { error: 'Choose at least one place where the keyword works.' }
-  if (!keyword) return { error: 'Add a keyword people will comment.' }
+  if (!keyword) return { error: 'Add a keyword people will write.' }
   if (keywordsOf(keyword).length > 20) return { error: 'Keep it to 20 keywords or fewer.' }
-  if (!dm_text) return { error: 'Add the DM text people receive.' }
-  if (button_label && button_label.length > 20) return { error: 'Keep the button text to 20 characters or fewer.' }
-  if (!delivery_url) return { error: 'Add the link to your file or page.' }
-  if (!/^https?:\/\//i.test(delivery_url)) return { error: 'The link must start with https://' }
+  if (!dm_text) return { error: 'Write the message people receive.' }
+  if (!first) return { error: 'Add a link to send.' }
+  for (const [i, c] of buttons.entries()) {
+    if (!direct && !c.title) return { error: 'Give every button a name.', choice: i }
+    if (!direct && c.title.length > 20) return { error: `Keep “${c.title}” to 20 characters or fewer.`, choice: i }
+    if (!c.url) return { error: direct || buttons.length === 1 ? 'Add the link to send.' : `Add the link for “${c.title}”.`, choice: i }
+    if (!isLink(c.url)) return { error: 'The link must start with https:// and have no spaces.', choice: i }
+  }
+  if (new Set(buttons.map((c) => c.title.toLowerCase())).size < buttons.length) return { error: 'Two buttons have the same name.' }
+  if (ends_at && Number.isNaN(Date.parse(ends_at))) return { error: 'That end date doesn’t look right.' }
 
+  const supabase = await supabaseServer()
+  const { data: others } = await supabase.from('ig_rules').select('*')
+  const before = (others as Rule[] | null)?.find((r) => r.id === id)
+  const active = go === 'live' || (go !== 'test' && before?.active === true)
   const row = {
-    keyword,
-    ...where,
+    keyword, ...where,
     media_id: where.on_comment ? text(form.get('media_id')) : null,
     public_reply: text(form.get('public_reply')),
     dm_text,
-    button_label,
-    delivery_text: text(form.get('delivery_text')),
-    delivery_url,
-    require_follow: Boolean(button_label) && form.get('require_follow') === 'on',
+    // With several buttons the first is kept here too: a safe answer if its button can't be found.
+    button_label: direct ? null : first.title,
+    delivery_text: first.text || null,
+    delivery_url: first.url,
+    require_follow: !direct && form.get('require_follow') === 'on',
     follow_text: text(form.get('follow_text')),
-    ask_email: Boolean(button_label) && form.get('ask_email') === 'on',
+    ask_email: !direct && form.get('ask_email') === 'on',
     email_text: text(form.get('email_text')),
     track_clicks: form.get('track_clicks') === 'on',
     dm_exact: where.on_dm && form.get('dm_exact') === 'on',
     once_a_day: where.on_comment && form.get('once_a_day') === 'on',
-    active: form.get('active') === 'on',
-    priority: toPriority(String(form.get('priority') ?? '')),
+    active,
+    priority: before?.priority ?? 100,
+    choices: !direct && buttons.length > 1 ? buttons : [],
+    ends_at: ends_at && new Date(ends_at).toISOString(),
+    ended_text: ends_at ? text(form.get('ended_text')) : null,
+    testing: go === 'test' || (!active && before?.testing === true),
   }
   const long = tooLong(row)
   if (long) return { error: long }
 
-  const supabase = await supabaseServer()
-  const store = (values: Partial<typeof row>) => id
-    ? supabase.from('ig_rules').update(values).eq('id', Number(id)).select('id').single()
-    : supabase.from('ig_rules').insert(values).select('id').single()
-  let { data, error } = await store(row)
-  let note: string | undefined
-  // A database that hasn't been updated yet: save everything it knows, and say what's missing.
+  if (active) {
+    const rivals = ((others as Rule[] | null) ?? []).filter((r) => r.id !== id && r.active && !hasEnded(r) && clash(row, r))
+    const wins = form.get('wins')
+    if (rivals.length && wins === 'other') row.priority += 1
+    else if (rivals.length && wins === 'this') {
+      if (row.priority > 1) row.priority -= 1
+      else await Promise.all(rivals.map((r) => supabase.from('ig_rules').update({ priority: 2 }).eq('id', r.id)))
+    } else if (rivals.length) return { at: Date.now(), clash: { keyword: clash(row, rivals[0])!, other: titleOf(rivals[0].keyword) } }
+  }
+
   const values: Partial<typeof row> = { ...row }
-  for (const column of ['dm_exact', 'once_a_day'] as const) {
-    if (error?.code !== 'PGRST204') break
-    if (values[column]) note = 'Saved, except for the newest options. Run supabase/setup.sql again in the Supabase SQL editor, then save once more.'
+  const store = () => id
+    ? supabase.from('ig_rules').update(values).eq('id', id).select('id').single()
+    : supabase.from('ig_rules').insert(values).select('id').single()
+  let { data, error } = await store()
+  let note: string | undefined
+  // A database from before an option existed: save everything it knows. Options that change what people get can't be skipped quietly.
+  while (error?.code === 'PGRST204') {
+    const column = error.message.match(/'(\w+)' column/)?.[1] as keyof typeof row | undefined
+    if (!column || !(column in values)) break
+    const used = Array.isArray(values[column]) ? (values[column] as unknown[]).length > 0 : Boolean(values[column])
+    if (used && ['choices', 'ends_at', 'testing'].includes(column)) return { error: 'Your database needs a small update first. Run supabase/setup.sql again in the Supabase SQL editor, then save.' }
+    if (used) note = 'Saved, except for the newest options. Run supabase/setup.sql again in the Supabase SQL editor, then save once more.'
     delete values[column]
-    ;({ data, error } = await store(values))
+    ;({ data, error } = await store())
   }
   if (error) return { error: `Couldn't save: ${error.message}` }
 
   revalidatePath('/')
   revalidatePath('/posts')
-  if (!id) redirect(`/rules/${data!.id}?saved=1`)
-  return { saved: true, note }
+  const saved = active && !before?.active ? 'live' : row.testing && go === 'test' ? 'test' : 'saved'
+  if (!id || saved === 'live') redirect(`/rules/${data!.id}?saved=${saved}`)
+  return { saved, note, at: Date.now() }
+}
+
+// The owner's second account. It gets answers from automations that are being tested.
+export async function saveTester(name: string): Promise<boolean> {
+  const clean = name.trim().replace(/^@/, '').toLowerCase()
+  if (!/^[\w.]{1,30}$/.test(clean) || (await isOwner()) !== true) return false
+  await setState(supabaseAdmin(), 'tester', clean)
+  return true
 }
 
 export async function setRuleActive(id: number, active: boolean) {

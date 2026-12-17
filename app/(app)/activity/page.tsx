@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { Thumb } from '@/components/Thumb'
 import { Change } from '@/components/Change'
 import { Columns, DayColumns } from '@/components/Columns'
+import { Glow } from '@/components/Glow'
 import { funnel, hourName, peakHour, ranked, totals } from '@/lib/report'
 import { getReport } from '@/lib/stats'
 import { titleOf } from '@/lib/ig/match'
@@ -17,6 +18,7 @@ const FILTERS: { key: string; label: string; events?: string[] }[] = [
   { key: 'all', label: 'Everything' },
   { key: 'dms', label: 'DMs sent', events: ['comment_dm', 'keyword_dm'] },
   { key: 'links', label: 'Links sent', events: ['file_delivered'] },
+  { key: 'choices', label: 'Choices', events: ['choice'] },
   { key: 'opened', label: 'Opened', events: ['link_click'] },
   { key: 'emails', label: 'Emails', events: ['email_ask', 'email_saved'] },
   { key: 'follow', label: 'Asked to follow', events: ['follow_gate'] },
@@ -32,6 +34,9 @@ function describe(r: LogRow) {
     case 'file_delivered': return <>{who} tapped the button for {kw} and got the link</>
     case 'link_click': return <>{who} opened the link from {kw}</>
     case 'repeat': return <>{who} commented {kw} again. They already got today’s DM</>
+    case 'choice': return <>{who} chose <b>{r.detail}</b> from {kw}</>
+    case 'ended': return <>{who} wrote {kw} after it ended, and got the closing message</>
+    case 'test': return <>Your test account tried {kw}</>
     case 'email_ask': return <>{who} wanted {kw}, so was asked for their email</>
     case 'email_saved': return <>{who} gave you their email for {kw}</>
     case 'follow_gate': return <>{who} wanted {kw} but doesn’t follow you yet, so was asked to</>
@@ -105,6 +110,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
+      <Glow tone="#3550ff" />
       <header className="head">
         <h1>Analytics</h1>
         <nav className="seg" aria-label="Period">
@@ -136,7 +142,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
           <section className="panel">
             <h2>Best keywords</h2>
-            <Bars rows={topRules.map((t) => { const r = rules.find((x) => x.id === t.key); return { ...t, label: r ? titleOf(r.keyword) : 'Deleted automation', href: r ? `/rules/${r.id}` : undefined } })} />
+            <Bars rows={topRules.map((t) => { const r = rules.find((x) => x.id === t.key); return { ...t, label: r ? titleOf(r.keyword) : 'Deleted automation', href: r ? `/rules/${r.id}/results` : undefined } })} />
           </section>
 
           {topPosts.length ? (

@@ -22,5 +22,6 @@ export async function getRuntime(origin: string, known?: Config): Promise<(Deps 
   const config = known ?? (await getConfig(admin))
   if (!isConnected(config)) return null
   const graph = createGraph(config.igToken, config.igAccountId)
-  return { admin, origin, graph, db: supabaseDb(admin), account: await getAccount(admin, graph, config.igAccountId) }
+  const [account, tester] = await Promise.all([getAccount(admin, graph, config.igAccountId), getState<string>(admin, 'tester')])
+  return { admin, origin, graph, db: supabaseDb(admin), account, tester: tester ?? '' }
 }

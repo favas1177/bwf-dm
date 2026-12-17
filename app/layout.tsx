@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: 'BWF-DM', statusBarStyle: 'black' },
 }
 
-export const viewport: Viewport = { viewportFit: 'cover', themeColor: '#0a0a0a', colorScheme: 'dark' }
+export const viewport: Viewport = { viewportFit: 'cover', themeColor: '#0a0a0c', colorScheme: 'dark' }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
