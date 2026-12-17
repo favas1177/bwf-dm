@@ -8,7 +8,6 @@ import { Thumb } from '@/components/Thumb'
 import { fromRule } from '@/lib/draft'
 import { editorData } from '@/lib/editor-data'
 import { keywordsOf, titleOf } from '@/lib/ig/match'
-import { toneOf } from '@/lib/tone'
 
 export const metadata: Metadata = { title: 'Automation' }
 
@@ -23,11 +22,12 @@ export default async function RulePage({ params, searchParams }: { params: Promi
   if (saved === 'live' && rule.active) {
     return (
       <div className="live focus">
-        <Glow tone={toneOf(id)} cover={post?.thumbnail_url} />
+        <Glow />
         <Link className="round" href="/" aria-label="Back to Home"><Icon name="close" /></Link>
         <div className="live-in">
           {rule.on_comment ? <Thumb post={post ?? posts[0]} any={posts.length ? undefined : 'Your reel'} /> : <span className="thumb chat"><Icon name="home" size={54} /></span>}
           <h1>{word} is live</h1>
+          <p>Everyone who {rule.on_comment ? 'comments' : 'sends'} it now gets your DM.</p>
           <p>{rule.on_comment ? `Comment “${word}” from another account and watch the DM arrive.` : `Send “${word}” as a ${rule.on_dm ? 'DM' : 'story reply'} from another account and watch the answer arrive.`}</p>
         </div>
         <div className="feet"><Link className="btn quiet" href={`/rules/${id}/share`}><Icon name="share" size={20} />Share</Link><Link className="btn" href="/">Done</Link></div>
@@ -36,11 +36,11 @@ export default async function RulePage({ params, searchParams }: { params: Promi
   }
 
   return (
-    <Editor key={id} id={id} start={fromRule(rule)} active={rule.active} posts={posts} username={username} tester={tester} tone={toneOf(id)}
+    <Editor key={id} id={id} start={fromRule(rule)} active={rule.active} testing={rule.testing} tested={saved === 'test' && rule.testing} posts={posts} username={username} tester={tester}
       list={<nav className="others" aria-label="Your automations">{rules.map((r) => (
         <Link key={r.id} href={`/rules/${r.id}`} aria-current={r.id === id ? 'page' : undefined}>
           {r.on_comment !== false ? <Thumb post={posts.find((p) => p.media_id === r.media_id)} any={r.media_id ? undefined : 'Any'} /> : <span className="thumb chat"><Icon name="home" size={18} /></span>}
-          <span><b>{titleOf(r.keyword)}</b><small>{r.active ? 'Live' : r.testing ? 'Testing' : 'Paused'}</small></span>
+          <span><b>{titleOf(r.keyword)}</b><small>{r.active ? 'Live' : r.testing ? 'Testing' : 'Off'}</small></span>
         </Link>
       ))}</nav>} />
   )

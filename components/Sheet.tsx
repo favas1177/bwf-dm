@@ -18,10 +18,10 @@ export function Sheet({ title, onClose, children, foot }: { title: string; onClo
   )
 }
 
-export function Toggle({ on, set, title, hint, icon, tint }: { on: boolean; set: (on: boolean) => void; title: string; hint?: string; icon?: React.ReactNode; tint?: string }) {
+export function Toggle({ on, set, title, hint, icon }: { on: boolean; set: (on: boolean) => void; title: string; hint?: string; icon?: React.ReactNode }) {
   return (
     <button type="button" role="switch" aria-checked={on} className="row" onClick={() => set(!on)}>
-      {icon ? <span className="tile" style={{ background: tint }}>{icon}</span> : null}
+      {icon ? <span className="tile">{icon}</span> : null}
       <span className="row-text"><b>{title}</b>{hint ? <small>{hint}</small> : null}</span>
       <i className="sw" aria-hidden="true" />
     </button>

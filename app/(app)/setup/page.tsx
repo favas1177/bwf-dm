@@ -57,7 +57,7 @@ export default async function SetupPage() {
 
   return (
     <>
-      <Glow tone="#3550ff" />
+      <Glow />
       <Link className="back" href="/account">← Account</Link>
       <header className="head">
         <div>

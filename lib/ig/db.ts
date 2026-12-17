@@ -1,9 +1,12 @@
 import 'server-only'
 import type { Admin } from '@/lib/supabase/admin'
-import type { Rule } from '@/lib/types'
+import type { Ask, Rule } from '@/lib/types'
+import { askKey } from './ask'
 import type { Db } from './handlers'
 import { inOrder } from './match'
 
+// A site deployed before its database was updated: emails keep going where they always went.
+const noTable = (error: { code?: string } | null) => error?.code === 'PGRST205' || error?.code === '42P01'
 const check = (error: { message: string } | null) => { if (error) throw new Error(error.message) }
 
 export const supabaseDb = (db: Admin): Db => ({
@@ -38,19 +41,34 @@ export const supabaseDb = (db: Admin): Db => ({
     const { error } = await db.from('ig_dm_log').insert(row)
     check(error)
   },
-  async hasEmail(ig_user_id) {
-    const { data, error } = await db.from('contacts').select('id').eq('ig_user_id', ig_user_id).maybeSingle()
-    check(error)
-    return data !== null
+  async answered(ig_user_id) {
+    const { data, error } = await db.from('answers').select('kind, label').eq('ig_user_id', ig_user_id)
+    if (!noTable(error)) { check(error); return new Set((data ?? []).map((a) => askKey(a as Ask))) }
+    const old = await db.from('contacts').select('id').eq('ig_user_id', ig_user_id).maybeSingle()
+    check(old.error)
+    return new Set(old.data ? ['email'] : [])
   },
-  async askEmail(ig_user_id, rule_id, choice) {
+  async saveAnswer(a) {
+    // For an automation on any reel, the reel is the one they commented on.
+    const last = a.media_id ? null : await db.from('ig_dm_log').select('media_id').eq('ig_user_id', a.ig_user_id).eq('rule_id', a.rule_id).not('media_id', 'is', null).order('created_at', { ascending: false }).limit(1)
+    const { error } = await db.from('answers').upsert({ ...a, media_id: a.media_id ?? last?.data?.[0]?.media_id ?? null, created_at: new Date().toISOString() }, { onConflict: 'ig_user_id,kind,label' })
+    if (!noTable(error)) return check(error)
+    check((await db.from('contacts').upsert({ ig_user_id: a.ig_user_id, username: a.username, email: a.value, keyword: a.keyword, rule_id: a.rule_id }, { onConflict: 'ig_user_id' })).error)
+  },
+  async forgetAnswers(ig_user_id) {
+    await db.from('answers').delete().eq('ig_user_id', ig_user_id)
+  },
+  async wait(ig_user_id, rule_id, choice) {
     check((await db.from('email_asks').upsert({ ig_user_id, rule_id, ...(choice === undefined ? {} : { choice }), created_at: new Date().toISOString() })).error)
   },
   async waitingFor(ig_user_id) {
     // A week: their message reopens the chat, so a late answer still gets its link.
     const { data, error } = await db.from('email_asks').select('*').eq('ig_user_id', ig_user_id).gte('created_at', new Date(Date.now() - 7 * 864e5).toISOString()).maybeSingle()
     check(error)
-    return data ? { rule: data.rule_id as number, choice: (data.choice as number | null) ?? undefined } : null
+    return data ? { rule: data.rule_id as number, choice: (data.choice as number | null) ?? undefined, today: Date.now() - Date.parse(data.created_at) < 864e5 } : null
+  },
+  async endWait(ig_user_id) {
+    check((await db.from('email_asks').delete().eq('ig_user_id', ig_user_id)).error)
   },
   async askedLately(ig_user_id) {
     const { data, error } = await db.from('ig_dm_log').select('event, detail, rule_id').eq('ig_user_id', ig_user_id).in('event', ['comment_dm', 'keyword_dm', 'choice', 'test'])
@@ -58,10 +76,6 @@ export const supabaseDb = (db: Admin): Db => ({
     check(error)
     const last = data?.[0]
     return last && last.event !== 'choice' && !(last.event === 'test' && last.detail !== 'asked') ? (last.rule_id as number | null) : null
-  },
-  async saveEmail(contact) {
-    check((await db.from('contacts').upsert(contact, { onConflict: 'ig_user_id' })).error)
-    check((await db.from('email_asks').delete().eq('ig_user_id', contact.ig_user_id)).error)
   },
   async createLink(link) {
     check((await db.from('links').insert(link)).error)

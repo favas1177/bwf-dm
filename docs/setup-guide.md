@@ -55,9 +55,9 @@ Open **Account → Phone alerts** and click **Turn on alerts**. Install the free
 
 You don't need Meta's App Review while the app only handles your own account.
 
-## Good to know about emails
+## Good to know about emails and phone numbers
 
-If you ask for emails, say what you'll use them for. Only send newsletters to people who were told about them, and delete anyone who asks: there's a **Delete** button next to each one.
+If you ask for an email or phone number, say what you'll use it for. Only send newsletters to people who were told about them, and delete anyone who asks: there's a **Delete** button next to each one.
 
 ## If something goes wrong
 
@@ -81,7 +81,8 @@ If a person asks you to delete their data, run this in the Supabase SQL editor w
 ```sql
 create temp table who as
   select ig_user_id from ig_dm_log where username = 'their_username' and ig_user_id is not null
-  union select ig_user_id from contacts where username = 'their_username';
+  union select ig_user_id from answers where username = 'their_username';
+delete from answers    where ig_user_id in (select ig_user_id from who);
 delete from contacts   where ig_user_id in (select ig_user_id from who);
 delete from email_asks where ig_user_id in (select ig_user_id from who);
 delete from links      where ig_user_id in (select ig_user_id from who);

@@ -1,6 +1,9 @@
 // One button of an automation that asks people to choose.
 export type Choice = { title: string; text: string; url: string; words: string } // words: what people may type instead of tapping
 
+// Something people give before they get the link. label: what "other" is, like City. text: the question, empty for the usual one.
+export type Ask = { kind: 'email' | 'phone' | 'other'; label: string; text: string }
+
 export type Rule = {
   id: number
   keyword: string
@@ -22,6 +25,7 @@ export type Rule = {
   track_clicks: boolean
   dm_exact: boolean
   once_a_day: boolean
+  collect: Ask[]
   choices: Choice[] // two or three buttons, each with its own link. Empty: the single button above
   ends_at: string | null
   ended_text: string | null // what people get after the end date. Empty: nothing
@@ -43,7 +47,7 @@ export type Post = {
 export type LogRow = {
   id: number
   created_at: string
-  event: 'comment_dm' | 'keyword_dm' | 'file_delivered' | 'link_click' | 'follow_gate' | 'email_ask' | 'email_saved' | 'repeat' | 'choice' | 'ended' | 'test' | 'error' | string
+  event: 'comment_dm' | 'keyword_dm' | 'file_delivered' | 'link_click' | 'follow_gate' | 'email_ask' | 'email_saved' | 'ask' | 'answer' | 'repeat' | 'choice' | 'ended' | 'test' | 'error' | string
   status: string
   ig_user_id: string | null
   username: string | null
@@ -54,7 +58,7 @@ export type LogRow = {
   detail: string | null
 }
 
-export type Contact = { id: number; email: string; username: string | null; keyword: string | null; created_at: string }
+export type Answer = { id: number; kind: Ask['kind']; label: string; value: string; username: string | null; keyword: string | null; rule_id: number | null; media_id: string | null; created_at: string }
 
 // One line of dm_stats(): how often something happened, per rule and post.
 export type Stat = { event: LogRow['event']; rule_id: number | null; media_id: string | null; total: number }

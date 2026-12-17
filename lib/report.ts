@@ -15,7 +15,7 @@ export function dayList(n: number, timeZone: string, now = Date.now()): string[]
 type Sums = { dms: number; links: number; opened: number; emails: number; failed: number }
 const sum = (rows: Daily[]): Sums => {
   const of = (match: (e: string) => boolean) => rows.reduce((n, r) => (match(r.event) ? n + r.total : n), 0)
-  return { dms: of(isDm), links: of((e) => e === 'file_delivered'), opened: of((e) => e === 'link_click'), emails: of((e) => e === 'email_saved'), failed: of((e) => e === 'error') }
+  return { dms: of(isDm), links: of((e) => e === 'file_delivered'), opened: of((e) => e === 'link_click'), emails: of((e) => e === 'email_saved' || e === 'answer'), failed: of((e) => e === 'error') }
 }
 
 export function totals(daily: Daily[], n: number, timeZone: string, now = Date.now()) {

@@ -1,15 +1,16 @@
 import { beforeEach, expect, test, vi } from 'vitest'
 import { handleComment, handleMessage, handlePostback, pickReply, type Db, type LogEntry } from '@/lib/ig/handlers'
-import { findEmail } from '@/lib/ig/email'
+import { findEmail, findPhone } from '@/lib/ig/ask'
 import type { Graph } from '@/lib/ig/graph'
 import type { Rule } from '@/lib/types'
 
 const base: Rule = {
   id: 1, keyword: 'build', media_id: null, public_reply: 'Sent!', dm_text: 'Hey', button_label: 'Send it', delivery_text: 'Here', delivery_url: 'https://x.test/kit',
-  require_follow: false, follow_text: null, active: true, priority: 1, on_comment: true, on_dm: false, on_story: false, ask_email: false, email_text: null, track_clicks: false, dm_exact: false, once_a_day: false, choices: [], ends_at: null, ended_text: null, testing: false, created_at: '', updated_at: '',
+  require_follow: false, follow_text: null, active: true, priority: 1, on_comment: true, on_dm: false, on_story: false, ask_email: false, email_text: null, track_clicks: false, dm_exact: false, once_a_day: false, collect: [], choices: [], ends_at: null, ended_text: null, testing: false, created_at: '', updated_at: '',
 }
 const ok = { ok: true as const, data: {} }
-let rules: Rule[], log: LogEntry[], emails: Record<string, string>, asked: Record<string, { rule: number; choice?: number }>, links: object[], graph: { [K in keyof Graph]: ReturnType<typeof vi.fn> }, db: Db
+let today = true
+let rules: Rule[], log: LogEntry[], answers: { ig_user_id: string; kind: string; label: string; value: string }[], asked: Record<string, { rule: number; choice?: number }>, links: object[], graph: { [K in keyof Graph]: ReturnType<typeof vi.fn> }, db: Db
 const deps = () => ({ graph: graph as unknown as Graph, db, account: { id: 'me', username: 'Favas' }, origin: 'https://my.site', tester: 'my.second' })
 const comment = (over = {}) => ({ kind: 'comment' as const, commentId: 'c1', mediaId: 'A', text: 'build', fromId: 'u1', username: 'fan', ...over })
 const tap = (payload = 'DELIVER:1', mid: string | null = 'mid1') => ({ kind: 'postback' as const, senderId: 'u1', payload, mid })
@@ -18,7 +19,8 @@ const link = { text: 'Here\n\nhttps://x.test/kit' }
 beforeEach(() => {
   rules = [{ ...base }]
   log = []
-  emails = {}
+  answers = []
+  today = true
   asked = {}
   links = []
   const seen = new Set<string>()
@@ -31,11 +33,13 @@ beforeEach(() => {
     claimForADay: async (k) => !seen.has(k) && Boolean(seen.add(k)),
     release: async (k) => { seen.delete(k) },
     log: async (r) => { log.push(r) },
-    hasEmail: async (u) => u in emails,
-    askEmail: async (u, rule, choice) => { asked[u] = { rule, choice } },
-    waitingFor: async (u) => asked[u] ?? null,
+    answered: async (u) => new Set(answers.filter((a) => a.ig_user_id === u).map((a) => a.kind === 'other' ? `other:${a.label.toLowerCase()}` : a.kind)),
+    saveAnswer: async (a) => { answers.push(a) },
+    forgetAnswers: async (u) => { answers = answers.filter((a) => a.ig_user_id !== u) },
+    wait: async (u, rule, choice) => { asked[u] = { rule, choice } },
+    waitingFor: async (u) => asked[u] ? { ...asked[u], today } : null,
+    endWait: async (u) => { delete asked[u] },
     askedLately: async (u) => { const l = log.filter((x) => x.ig_user_id === u && ['comment_dm', 'keyword_dm', 'choice', 'test'].includes(x.event)).at(-1); return l && l.event !== 'choice' && !(l.event === 'test' && l.detail !== 'asked') ? l.rule_id! : null },
-    saveEmail: async (c) => { emails[c.ig_user_id] = c.email; delete asked[c.ig_user_id] },
     createLink: async (l) => { links.push(l) },
   }
 })
@@ -154,7 +158,7 @@ test('asks for an email after the tap, then sends the link once it arrives', asy
   expect(asked).toEqual({ u1: { rule: 1 } })
   await handleMessage(message({ text: 'ok it is Fan@example.com', mid: 'e1' }), deps())
   await handleMessage(message({ text: 'ok it is Fan@example.com', mid: 'e1' }), deps())
-  expect(emails).toEqual({ u1: 'fan@example.com' })
+  expect(answers).toMatchObject([{ ig_user_id: 'u1', kind: 'email', value: 'fan@example.com' }])
   expect(graph.sendDm).toHaveBeenLastCalledWith('u1', link)
   expect(graph.sendDm).toHaveBeenCalledTimes(2)
   expect(log.map((l) => l.event)).toEqual(['email_ask', 'email_saved', 'file_delivered'])
@@ -162,7 +166,7 @@ test('asks for an email after the tap, then sends the link once it arrives', asy
 })
 test('someone whose email we have goes straight to the link', async () => {
   rules = [{ ...base, ask_email: true }]
-  emails = { u1: 'a@b.co' }
+  answers = [{ ig_user_id: 'u1', kind: 'email', label: '', value: 'a@b.co' }]
   await handlePostback(tap(), deps())
   expect(graph.sendDm).toHaveBeenCalledExactlyOnceWith('u1', link)
 })
@@ -186,7 +190,7 @@ test('while waiting: a mistyped email gets one nudge, a normal chat is left alon
 })
 test('an email from someone we never asked is just a message', async () => {
   await handleMessage(message({ text: 'write me at fan@example.com', mid: 'x4' }), deps())
-  expect(emails).toEqual({})
+  expect(answers).toEqual([])
   expect(graph.sendDm).not.toHaveBeenCalled()
 })
 test('counted links: each person gets their own short link to the same place', async () => {
@@ -334,4 +338,45 @@ test('a test in DMs checks who is writing', async () => {
   expect((await handleMessage(say('build'), deps())).result).toBe('no keyword')
   graph.profile.mockResolvedValue({ ok: true, data: { username: 'my.second', follows: true } })
   expect((await handleMessage(say('build', 'm2'), deps())).result).toBe('sent')
+})
+
+// ── Asking for more than an email ──
+test('finds a phone number in what people really type', () => {
+  expect(['+91 98765 43210', 'its 9876543210 ok', '(044) 2345-6789', '0091 98765 43210', '൯൮൭൬൫൪൩൨൧൦', 'call me', '12 34', '1234567890123456789'].map(findPhone)).toEqual(['+919876543210', '9876543210', '04423456789', '+919876543210', '9876543210', null, null, null])
+})
+test('asks one thing at a time, in order, then sends the link they chose', async () => {
+  rules = [{ ...base, choices, collect: [{ kind: 'email', label: '', text: '' }, { kind: 'phone', label: '', text: 'Your WhatsApp number?' }, { kind: 'other', label: 'City', text: '' }] }]
+  await handlePostback(tap('DELIVER:1:1'), deps())
+  expect(graph.sendDm).toHaveBeenLastCalledWith('u1', { text: expect.stringContaining('email') })
+  await handleMessage(say('me@x.test'), deps())
+  expect(graph.sendDm).toHaveBeenLastCalledWith('u1', { text: 'Your WhatsApp number?' })
+  await handleMessage(say('9876'), deps())
+  expect(graph.sendDm).toHaveBeenLastCalledWith('u1', { text: expect.stringContaining('incomplete') })
+  await handleMessage(say('+91 98765 43210'), deps())
+  expect(graph.sendDm).toHaveBeenLastCalledWith('u1', { text: expect.stringContaining('City') })
+  await handleMessage(say('Kochi'), deps())
+  expect(graph.sendDm).toHaveBeenLastCalledWith('u1', { text: 'https://x.test/android' })
+  expect(answers.map((a) => [a.kind, a.label, a.value])).toEqual([['email', '', 'me@x.test'], ['phone', '', '+919876543210'], ['other', 'City', 'Kochi']])
+  expect(asked).toEqual({})
+})
+test('nobody is asked twice, but a new question still is', async () => {
+  answers = [{ ig_user_id: 'u1', kind: 'other', label: 'city', value: 'Kochi' }]
+  rules = [{ ...base, collect: [{ kind: 'other', label: 'City ', text: '' }] }]
+  await handlePostback(tap(), deps())
+  expect(graph.sendDm).toHaveBeenLastCalledWith('u1', link)
+  rules = [{ ...base, collect: [{ kind: 'other', label: 'Size', text: '' }] }]
+  await handlePostback(tap('DELIVER:1', 'b'), deps())
+  expect(graph.sendDm).toHaveBeenLastCalledWith('u1', { text: expect.stringContaining('Size') })
+})
+test('an old open question doesn’t swallow a new chat', async () => {
+  rules = [{ ...base, collect: [{ kind: 'other', label: 'City', text: '' }] }]
+  asked = { u1: { rule: 1 } }; today = false
+  expect((await handleMessage(say('hello, how much is it?'), deps())).result).toBe('no keyword')
+  expect(answers).toEqual([])
+})
+test('a test asks again every time', async () => {
+  rules = [{ ...base, active: false, testing: true, collect: [{ kind: 'phone', label: '', text: '' }] }]
+  answers = [{ ig_user_id: 'u1', kind: 'phone', label: '', value: '1' }]
+  await handleComment(comment({ username: 'my.second' }), deps())
+  expect(answers).toEqual([])
 })

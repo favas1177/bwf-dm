@@ -1,15 +1,15 @@
 import { randomBytes } from 'node:crypto'
-import type { Rule } from '@/lib/types'
+import type { Ask, Rule } from '@/lib/types'
+import { askKey, askName, asksOf, defaultQuestion, readAnswer } from './ask'
 import { choicesOf, forChoice, hasEnded, listening, whichChoice } from './choices'
-import { findEmail } from './email'
 import { isBusy } from './explain'
 import type { Graph, GraphResult, IgAccount } from './graph'
 import { matchRule, whichKeyword } from './match'
 import type { CommentEvent, MessageEvent, PostbackEvent } from './normalize'
 
 export type LogEntry = {
-  event: 'comment_dm' | 'keyword_dm' | 'file_delivered' | 'follow_gate' | 'email_ask' | 'email_saved' | 'repeat' | 'choice' | 'ended' | 'test' | 'error'
-  status: 'sent' | 'asked_to_follow' | 'asked_for_email' | 'saved' | 'skipped' | 'failed'
+  event: 'comment_dm' | 'keyword_dm' | 'file_delivered' | 'follow_gate' | 'email_ask' | 'email_saved' | 'ask' | 'answer' | 'repeat' | 'choice' | 'ended' | 'test' | 'error'
+  status: 'sent' | 'asked_to_follow' | 'asked_for_email' | 'asked' | 'saved' | 'skipped' | 'failed'
   ig_user_id?: string; username?: string; comment_id?: string; media_id?: string | null; keyword?: string; rule_id?: number; detail?: string
 }
 export type Db = {
@@ -20,11 +20,13 @@ export type Db = {
   claimForADay(key: string): Promise<boolean> // like claim, but free again after 24 hours
   release(eventId: string): Promise<void> // forget it, so it can be tried again
   log(row: LogEntry): Promise<void>
-  hasEmail(igUserId: string): Promise<boolean>
-  askEmail(igUserId: string, ruleId: number, choice?: number): Promise<void>
-  waitingFor(igUserId: string): Promise<{ rule: number; choice?: number } | null> // the link that waits for this person's email
+  answered(igUserId: string): Promise<Set<string>> // askKey() of everything this person gave before
+  saveAnswer(a: { ig_user_id: string; username?: string; kind: Ask['kind']; label: string; value: string; keyword: string; rule_id: number; media_id: string | null }): Promise<void>
+  forgetAnswers(igUserId: string): Promise<void> // so a test can be repeated
+  wait(igUserId: string, ruleId: number, choice?: number): Promise<void> // the link waits for an answer
+  waitingFor(igUserId: string): Promise<{ rule: number; choice?: number; today: boolean } | null>
+  endWait(igUserId: string): Promise<void>
   askedLately(igUserId: string): Promise<number | null> // the rule whose DM they got today, if they haven't chosen yet
-  saveEmail(c: { ig_user_id: string; username?: string; email: string; keyword: string; rule_id: number }): Promise<void> // also ends the wait
   createLink(l: { code: string; url: string; rule_id: number; ig_user_id?: string; choice?: string }): Promise<void>
 }
 export type Deps = { graph: Graph; db: Db; account: IgAccount; origin: string; tester?: string } // tester: the owner's second account
@@ -53,6 +55,7 @@ async function linkFor(r: Rule, igUserId: string | undefined, { db, origin }: De
 }
 
 async function firstMessage(r: Rule, igUserId: string | undefined, deps: Deps) {
+  if (r.testing && !r.active && igUserId && asksOf(r).length) await deps.db.forgetAnswers(igUserId)
   if (hasEnded(r)) return { text: r.ended_text ?? '' }
   const choices = choicesOf(r)
   if (choices.length) return buttonMessage(r.dm_text, choices.map((c, i) => ({ title: c.title, payload: payloadFor(r.id, i) })))
@@ -116,13 +119,13 @@ async function nameOf(graph: Graph, igsid: string) {
   return p.ok ? p.data.username : undefined
 }
 
-export type Heard = { result: 'sent' | 'failed' | 'email' | 'off' | 'sentence' | 'no keyword' | 'skipped'; keyword?: string }
+export type Heard = { result: 'sent' | 'failed' | 'answer' | 'off' | 'sentence' | 'no keyword' | 'skipped'; keyword?: string }
 
 // A keyword sent as a DM, or as a reply to a story. They wrote first, so a normal DM is allowed.
 export async function handleMessage(e: MessageEvent, deps: Deps): Promise<Heard> {
   const { graph, db, account } = deps
   if (e.senderId === account.id) return { result: 'skipped' }
-  if (e.on === 'dm' && (await handleEmail(e, deps))) return { result: 'email' }
+  if (e.on === 'dm' && (await handleAnswer(e, deps))) return { result: 'answer' }
   const [live, tests] = await Promise.all([db.getActiveRules(), deps.tester ? db.getTestRules() : []])
   const rules = listening(live)
   const typed = e.on === 'dm' && [...live, ...tests].some((r) => choicesOf(r).length) ? await handleTyped(e, deps) : null
@@ -155,23 +158,42 @@ async function handleTyped(e: MessageEvent, deps: Deps): Promise<Heard | null> {
   return { result: 'sent', keyword: choicesOf(rule)[choice].title }
 }
 
-// The answer to "what's your email?". Returns false when the message is something else.
-async function handleEmail(e: MessageEvent, deps: Deps): Promise<boolean> {
+// The next thing this person still has to give.
+async function nextAsk(igUserId: string, rule: Rule, { db }: Deps): Promise<Ask | undefined> {
+  const asks = asksOf(rule)
+  if (!asks.length) return undefined
+  const given = await db.answered(igUserId)
+  return asks.find((a) => !given.has(askKey(a)))
+}
+
+async function putQuestion(igUserId: string, rule: Rule, ask: Ask, choice: number | undefined, name: string | undefined | Promise<string | undefined>, deps: Deps) {
+  await deps.db.wait(igUserId, rule.id, choice) // first, so even an instant answer is recognised
+  const sent = await deps.graph.sendDm(igUserId, { text: ask.text || defaultQuestion(ask) })
+  const who = { ig_user_id: igUserId, username: await name, media_id: rule.media_id, keyword: whichKeyword('', rule.keyword), rule_id: rule.id }
+  await record(rule, sent.ok ? { ...(ask.kind === 'email' ? { event: 'email_ask', status: 'asked_for_email' } : { event: 'ask', status: 'asked', detail: askName(ask) }), ...who } as LogEntry : { ...who, ...failed(sent) }, deps)
+}
+
+// The answer to a question we asked. Returns false when the message is something else.
+async function handleAnswer(e: MessageEvent, deps: Deps): Promise<boolean> {
   const { graph, db } = deps
-  if (!e.text.includes('@')) return false
   const waiting = await db.waitingFor(e.senderId)
   const rule = waiting && (await db.getRule(waiting.rule))
-  if (!rule) return false
+  const ask = rule && (await nextAsk(e.senderId, rule, deps))
+  if (!ask) return false
+  if (ask.kind === 'other' && !waiting.today) return false // any text fits here, so an old question mustn't catch a new chat
+  const got = readAnswer(ask, e.text)
+  if (!got) return false
   if (!(await db.claim(`message:${e.mid}`))) return true
-
-  const email = findEmail(e.text)
-  if (!email) {
-    await graph.sendDm(e.senderId, { text: 'That email looks incomplete. Can you type it again?' })
+  if (got === 'again') {
+    await graph.sendDm(e.senderId, { text: ask.kind === 'email' ? 'That email looks incomplete. Can you type it again?' : 'That number looks incomplete. Can you type it again, with the country code?' })
     return true
   }
   const who = { ig_user_id: e.senderId, username: await nameOf(graph, e.senderId), keyword: whichKeyword('', rule.keyword), rule_id: rule.id }
-  await db.saveEmail({ ...who, email })
-  await record(rule, { event: 'email_saved', status: 'saved', ...who }, deps)
+  await db.saveAnswer({ ...who, kind: ask.kind, label: ask.kind === 'other' ? ask.label.trim() : '', value: got.value, media_id: rule.media_id })
+  await record(rule, (ask.kind === 'email' ? { event: 'email_saved', status: 'saved', ...who } : { event: 'answer', status: 'saved', detail: askName(ask), ...who }) as LogEntry, deps)
+  const more = await nextAsk(e.senderId, rule, deps)
+  if (more) { await putQuestion(e.senderId, rule, more, waiting.choice, who.username, deps); return true }
+  await db.endWait(e.senderId)
   await sendLink(e.senderId, rule, waiting.choice, who.username, deps)
   return true
 }
@@ -196,7 +218,7 @@ export async function handlePostback(e: PostbackEvent, deps: Deps) {
 
 // They chose, so they get the link, or a request to follow first. Paused rules still deliver: the person was promised the link.
 async function deliver(igUserId: string, rule: Rule, choice: number | undefined, deps: Deps, again = false) {
-  const { graph, db, account } = deps
+  const { graph, account } = deps
   const who = { ig_user_id: igUserId, media_id: rule.media_id, keyword: whichKeyword('', rule.keyword), rule_id: rule.id }
   const title = choice === undefined ? undefined : choicesOf(rule)[choice]?.title
   if (title && !again) await record(rule, { event: 'choice', status: 'sent', ...who, detail: title }, deps)
@@ -214,11 +236,7 @@ async function deliver(igUserId: string, rule: Rule, choice: number | undefined,
     name = p.data.username
   }
   name ??= nameOf(graph, igUserId) // runs alongside, so the link doesn't wait for it
-  if (rule.ask_email && !(await db.hasEmail(igUserId))) {
-    await db.askEmail(igUserId, rule.id, choice) // first, so even an instant answer is recognised
-    const ask = await graph.sendDm(igUserId, { text: rule.email_text || 'Last step: what’s your email? Type it here and I’ll send the link right away.' })
-    const username = await name
-    return record(rule, ask.ok ? { event: 'email_ask', status: 'asked_for_email', ...who, username } : { ...who, username, ...failed(ask) }, deps)
-  }
+  const ask = await nextAsk(igUserId, rule, deps)
+  if (ask) return putQuestion(igUserId, rule, ask, choice, name, deps)
   await sendLink(igUserId, rule, choice, name, deps)
 }

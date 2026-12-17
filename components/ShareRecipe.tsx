@@ -52,7 +52,7 @@ export function ShareRecipe({ id, by, question, buttons, code }: { id: number; b
   }
   return (
     <div className="begin focus">
-      <Glow tone="#3550ff" />
+      <Glow />
       <Link className="round" href={`/rules/${id}/results`} aria-label="Back"><Icon name="back" /></Link>
       <h1>Let others use<br />your setup</h1>
       <div className="feature recipe">

@@ -15,9 +15,10 @@ Free, self-hosted comment-to-DM tool by @buildwithfavas. One Next.js app on Verc
 | Database | `supabase/setup.sql`, run by `scripts/migrate.mjs` before every build. Must stay safe to run again. |
 | The editor | `components/Editor.tsx`: one question per screen (`STEPS`), then `check`, the whole automation in plain words. Keep it easy enough for a child: one thing at a time, everything optional under "More options". It works on a `Draft` (`lib/draft.ts`); `app/actions.ts` checks and saves it |
 | Choice buttons, typed answers, end dates | `lib/ig/choices.ts`, then `deliver()` in `lib/ig/handlers.ts` |
+| Asking for an email, phone number or anything else | `lib/ig/ask.ts`, `handleAnswer()` in `lib/ig/handlers.ts`, table `answers`, page `app/(app)/people/` |
 | Two automations with the same word | `lib/ig/clash.ts` |
 | Recipes (sharing an automation) | `lib/recipe.ts`. A pasted recipe is untrusted: `fromRecipe` checks every field. Links never go in. |
-| Look | `app/globals.css`, "Glow": near-black, dark only, one soft light per page (`components/Glow.tsx`). No blur, no video, no UI library. |
+| Look | `app/globals.css`: only blue, black, white and grey, dark only, one soft blue light per page. No blur, no video, no UI library. Status and errors are told by words and icons, never by another colour. |
 
 - A new column must be optional everywhere: people deploy before they run `setup.sql`. `saveRule` drops unknown columns, or refuses when the option would change what people get.
 - `getState()` throws on a database error; null only means "never saved". Never treat an error as empty before saving.

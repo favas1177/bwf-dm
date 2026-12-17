@@ -4,19 +4,19 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { Icon, type IconName } from './Icon'
 
-const TABS: { href: string; label: string; icon: IconName; also?: string[] }[] = [
-  { href: '/', label: 'Home', icon: 'home', also: ['/rules'] },
+const TABS: { href: string; label: string; icon: IconName; also?: string }[] = [
+  { href: '/', label: 'Home', icon: 'home', also: '/rules' },
   { href: '/posts', label: 'Posts', icon: 'posts' },
-  { href: '/activity', label: 'Analytics', icon: 'analytics', also: ['/emails'] },
-  { href: '/account', label: 'Account', icon: 'account', also: ['/setup'] },
+  { href: '/people', label: 'People', icon: 'people' },
+  { href: '/activity', label: 'Analytics', icon: 'analytics' },
 ]
 
 // A floating bar on phones, a row at the top on computers.
-export function Tabs({ alert }: { alert: boolean }) {
+export function Tabs() {
   const path = usePathname()
   const link = (t: (typeof TABS)[number]) => {
-    const current = (t.href === '/' ? path === '/' : path.startsWith(t.href)) || t.also?.some((p) => path.startsWith(p))
-    return <Link key={t.href} href={t.href} aria-current={current ? 'page' : undefined}><Icon name={t.icon} size={23} /><span>{t.label}</span>{alert && t.href === '/account' ? <i className="dot" title="Setup isn’t finished" /> : null}</Link>
+    const current = (t.href === '/' ? path === '/' : path.startsWith(t.href)) || (t.also && path.startsWith(t.also))
+    return <Link key={t.href} href={t.href} aria-current={current ? 'page' : undefined}><Icon name={t.icon} size={23} /><span>{t.label}</span></Link>
   }
   return (
     <nav className="dock" aria-label="Main">

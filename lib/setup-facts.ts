@@ -11,7 +11,6 @@ export async function databaseReady(): Promise<boolean> {
   const db = supabaseAdmin()
   const checks = await Promise.all([
     db.from('ig_rules').select('track_clicks').limit(1),
-    db.from('contacts').select('id').limit(1),
     db.from('links').select('code').limit(1),
     db.from('processed_events').select('event_id').limit(1),
     db.from('app_state').select('key').limit(1),

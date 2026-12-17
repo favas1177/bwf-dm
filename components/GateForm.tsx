@@ -14,7 +14,7 @@ export function GateForm({ fresh }: { fresh: boolean }) {
   const [state, action, pending] = useActionState<AuthState, FormData>(fresh ? claim : login, {})
   return (
     <main className="gate split">
-      <Glow tone="#3550ff" />
+      <Glow />
       <form className="card" action={action}>
         <h1 style={{ lineHeight: 1 }}><Mark /></h1>
         <p>{fresh ? 'It’s live. Make it yours: type any email of yours, and the APP_PASSWORD you made up when you deployed. You’ll log in with both.' : 'Someone comments your keyword. They get your link in a DM.'}</p>

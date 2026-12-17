@@ -27,14 +27,14 @@ export const pulseOf = (verifiedAt: string | null, lastWebhook: string | null, l
   [verifiedAt, lastWebhook, lastBad].map((v) => (v ? 1 : 0)).join('')
 
 // What became of the newest DM or story reply. Never holds its text or who sent it.
-export type LastMessage = { at: string; on: 'dm' | 'story'; result: 'sent' | 'failed' | 'email' | 'off' | 'sentence' | 'no keyword' | 'no words'; keyword?: string }
+export type LastMessage = { at: string; on: 'dm' | 'story'; result: 'sent' | 'failed' | 'email' | 'answer' | 'off' | 'sentence' | 'no keyword' | 'no words'; keyword?: string }
 
 export function explainMessage(m: LastMessage): string {
   const here = m.on === 'story' ? 'Story replies' : 'DMs'
   switch (m.result) {
     case 'sent': return `It had “${m.keyword}” in it and got the DM.`
     case 'failed': return `It had “${m.keyword}” in it, but Instagram refused the answer. Analytics shows why, under Failed.`
-    case 'email': return 'It was an email someone sent to get their link.'
+    case 'email': case 'answer': return 'It was an answer someone gave to get their link.'
     case 'off': return `It had “${m.keyword}” in it, but “${here}” isn’t ticked on that automation.`
     case 'sentence': return `It had “${m.keyword}” inside a longer message. That automation only answers DMs when the keyword is the whole message.`
     case 'no keyword': return 'None of your live keywords were in it, so it was left for you.'

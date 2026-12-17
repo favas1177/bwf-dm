@@ -2,15 +2,17 @@
 
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
+import { KINDS } from '@/lib/ig/ask'
 import { hasEnded, MAX_CHOICES } from '@/lib/ig/choices'
 import { clash } from '@/lib/ig/clash'
 import { keywordsOf, normalizeKeywords, titleOf } from '@/lib/ig/match'
 import { tooLong } from '@/lib/limits'
 import { isOwner } from '@/lib/owner'
 import { syncPostsIfStale } from '@/lib/posts'
-import { setState, supabaseAdmin } from '@/lib/supabase/admin'
+import { getState, setState, supabaseAdmin } from '@/lib/supabase/admin'
+import { secretKey } from '@/lib/supabase/keys'
 import { supabaseServer } from '@/lib/supabase/server'
-import type { Choice, Rule } from '@/lib/types'
+import type { Ask, Choice, Rule } from '@/lib/types'
 
 export type SaveState = {
   error?: string
@@ -28,6 +30,15 @@ const text = (v: FormDataEntryValue | null) => {
 
 const isLink = (url: string) => /^https?:\/\/\S+$/i.test(url)
 
+function readAsks(v: FormDataEntryValue | null): Ask[] {
+  try {
+    const list = JSON.parse(String(v ?? '[]')) as Partial<Ask>[]
+    return KINDS.flatMap((kind) => { const a = list.find((x) => x.kind === kind); return a ? [{ kind, label: kind === 'other' ? String(a.label ?? '').trim().slice(0, 60) : '', text: String(a.text ?? '').trim() }] : [] })
+  } catch {
+    return []
+  }
+}
+
 function readChoices(v: FormDataEntryValue | null): Choice[] {
   try {
     const list = JSON.parse(String(v ?? '[]')) as Partial<Choice>[]
@@ -44,6 +55,7 @@ export async function saveRule(_prev: SaveState, form: FormData): Promise<SaveSt
   const dm_text = text(form.get('dm_text'))
   const buttons = readChoices(form.get('choices')), first = buttons[0]
   const ends_at = text(form.get('ends_at'))
+  const collect = direct ? [] : readAsks(form.get('collect')), email = collect.find((a) => a.kind === 'email')
   const where = { on_comment: form.get('on_comment') === 'on', on_dm: form.get('on_dm') === 'on', on_story: form.get('on_story') === 'on' }
 
   if (!where.on_comment && !where.on_dm && !where.on_story) return { error: 'Choose at least one place where the keyword works.' }
@@ -58,6 +70,7 @@ export async function saveRule(_prev: SaveState, form: FormData): Promise<SaveSt
     if (!isLink(c.url)) return { error: 'The link must start with https:// and have no spaces.', choice: i }
   }
   if (new Set(buttons.map((c) => c.title.toLowerCase())).size < buttons.length) return { error: 'Two buttons have the same name.' }
+  if (collect.some((a) => a.kind === 'other' && !a.label)) return { error: 'Say what you want to know, like City.' }
   if (ends_at && Number.isNaN(Date.parse(ends_at))) return { error: 'That end date doesn’t look right.' }
 
   const supabase = await supabaseServer()
@@ -75,8 +88,9 @@ export async function saveRule(_prev: SaveState, form: FormData): Promise<SaveSt
     delivery_url: first.url,
     require_follow: !direct && form.get('require_follow') === 'on',
     follow_text: text(form.get('follow_text')),
-    ask_email: !direct && form.get('ask_email') === 'on',
-    email_text: text(form.get('email_text')),
+    ask_email: Boolean(email),
+    email_text: email?.text || null,
+    collect,
     track_clicks: form.get('track_clicks') === 'on',
     dm_exact: where.on_dm && form.get('dm_exact') === 'on',
     once_a_day: where.on_comment && form.get('once_a_day') === 'on',
@@ -110,8 +124,8 @@ export async function saveRule(_prev: SaveState, form: FormData): Promise<SaveSt
   while (error?.code === 'PGRST204') {
     const column = error.message.match(/'(\w+)' column/)?.[1] as keyof typeof row | undefined
     if (!column || !(column in values)) break
-    const used = Array.isArray(values[column]) ? (values[column] as unknown[]).length > 0 : Boolean(values[column])
-    if (used && ['choices', 'ends_at', 'testing'].includes(column)) return { error: 'Your database needs a small update first. Run supabase/setup.sql again in the Supabase SQL editor, then save.' }
+    const used = column === 'collect' ? collect.some((a) => a.kind !== 'email') : Array.isArray(values[column]) ? (values[column] as unknown[]).length > 0 : Boolean(values[column])
+    if (used && ['choices', 'collect', 'ends_at', 'testing'].includes(column)) return { error: 'Your database needs a small update first. Run supabase/setup.sql again in the Supabase SQL editor, then save.' }
     if (used) note = 'Saved, except for the newest options. Run supabase/setup.sql again in the Supabase SQL editor, then save once more.'
     delete values[column]
     ;({ data, error } = await store())
@@ -133,9 +147,22 @@ export async function saveTester(name: string): Promise<boolean> {
   return true
 }
 
-export async function setRuleActive(id: number, active: boolean) {
+export type Status = 'live' | 'test' | 'off'
+
+// From Home and the results page. Returns what stops it, or nothing when it worked.
+export async function setStatus(id: number, to: Status): Promise<string | undefined> {
   const supabase = await supabaseServer()
-  await supabase.from('ig_rules').update({ active }).eq('id', id)
+  const { data } = await supabase.from('ig_rules').select('*')
+  const rules = (data as Rule[] | null) ?? [], rule = rules.find((r) => r.id === id)
+  if (!rule) return 'This automation is gone. Reload the page.'
+  if (to === 'live') {
+    const rival = rules.find((r) => r.id !== id && r.active && !hasEnded(r) && clash(rule, r))
+    if (rival && !rule.active) return `“${clash(rule, rival)}” is also used by “${titleOf(rival.keyword)}”. Open this one and tap Go live to choose who answers.`
+  }
+  if (to === 'test' && !(secretKey() && (await isOwner()) === true && (await getState<string>(supabaseAdmin(), 'tester')))) return 'Open it and tap Test it first, to say which account you test with.'
+  const { error } = await supabase.from('ig_rules').update({ active: to === 'live', testing: to === 'test' }).eq('id', id)
+  if (error?.code === 'PGRST204' && to !== 'test') await supabase.from('ig_rules').update({ active: to === 'live' }).eq('id', id)
+  else if (error) return error.code === 'PGRST204' ? 'Your database needs a small update first. Run supabase/setup.sql again in the Supabase SQL editor.' : `That didn’t work: ${error.message}`
   revalidatePath('/')
 }
 
@@ -153,7 +180,7 @@ export async function refreshPosts() {
   revalidatePath('/posts')
 }
 
-export async function deleteEmail(form: FormData) {
-  await (await supabaseServer()).from('contacts').delete().eq('id', Number(form.get('id')))
-  revalidatePath('/emails')
+export async function deleteAnswer(form: FormData) {
+  await (await supabaseServer()).from('answers').delete().eq('id', Number(form.get('id')))
+  revalidatePath('/people')
 }

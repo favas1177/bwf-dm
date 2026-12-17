@@ -14,7 +14,7 @@ export default async function DataDeletionPage() {
         <li>Include your Instagram username, so we can find your records.</li>
         <li>We delete every record linked to your account within 30 days and confirm by email.</li>
       </ol>
-      <p>The records are your Instagram username and user ID, comment and post IDs, your email address if you sent it to us, and a log of the messages we sent you. The <a href="/privacy">privacy policy</a> has the details.</p>
+      <p>The records are your Instagram username and user ID, comment and post IDs, anything you typed when we asked, such as your email address or phone number, and a log of the messages we sent you. The <a href="/privacy">privacy policy</a> has the details.</p>
     </Legal>
   )
 }

@@ -13,14 +13,14 @@ A free tool by [@buildwithfavas](https://www.instagram.com/buildwithfavas/).
 - **Comments, story replies and DMs.** One keyword works in all three, or only where you want it.
 - **A keyword per reel,** or one for every post. Give an automation several, like `build, kit, link`. Any language, Malayalam included.
 - **No spam.** One DM per person a day, if you want, and DMs can need the keyword on its own so chats are left alone.
-- **Easy to build.** Four simple questions, one per screen, then you’re live. Made for phones.
+- **Easy to build.** Five simple questions, and you can skip the last, one per screen, then you’re live. Made for phones.
 - **Let them choose.** Ask “Which one do you need?” with up to 3 buttons. Each sends only its own link, and typing the answer works too.
 - **A button in the DM.** They tap it, then get the link. Or send the link straight away.
 - **Try it first.** Test with your second account before anyone else gets a DM.
 - **End dates.** Stop on Sunday at 9, and tell latecomers it’s over.
 - **Recipes.** Share your setup as a code or a picture. Others load it and add their own links.
 - **Followers only, if you want.** People who don't follow you are asked to, then tap again.
-- **Collect emails, if you want.** They type their email in the chat, then get the link. Download the list as a CSV.
+- **Collect what you need.** Ask for an email, a phone number or anything else before the link. See it all under People, filter by keyword, reel or date, and download it.
 - **See who opens it.** Counts real people, not link previews.
 - **Public replies that rotate,** so your comments don't look copy-pasted.
 - **Catch-up.** Added the keyword after the reel took off? Find everyone from the last 7 days who missed out, and send them all a DM.

@@ -45,7 +45,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
 
   return (
     <>
-      <Glow tone="#b83a86" />
+      <Glow />
       <header className="head">
         <div>
           <h1>Posts</h1>

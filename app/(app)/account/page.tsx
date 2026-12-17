@@ -16,13 +16,13 @@ export const metadata: Metadata = { title: 'Account' }
 
 export default async function AccountPage() {
   const supabase = await supabaseServer()
-  const [{ data }, owner, { count }] = await Promise.all([supabase.auth.getUser(), isOwner(), supabase.from('contacts').select('id', { count: 'exact', head: true })])
+  const [{ data }, owner] = await Promise.all([supabase.auth.getUser(), isOwner()])
   // Only the owner may see what the server's own key can read.
   const mine = owner === true ? await Promise.all([getConfig(), getState<IgAccount>(supabaseAdmin(), 'account'), getState(supabaseAdmin(), 'last_webhook_at')]) : null
   const [config, account, working] = mine ?? []
   return (
     <div className="account">
-      <Glow tone="#3550ff" />
+      <Glow />
       <header className="head"><div><h1>Account</h1><p>{data.user?.email}</p></div></header>
       {mine && !working ? (
         <section className="feature">
@@ -32,8 +32,7 @@ export default async function AccountPage() {
         </section>
       ) : null}
       <nav className="card rows" aria-label="Settings">
-        <Link className="row" href="/setup"><span className="tile" style={{ background: '#9a3a78' }}><Icon name="instagram" size={20} /></span><span className="row-text"><b>Instagram setup</b><small>{account?.username ? `Connected as @${account.username}` : 'Not connected yet'}</small></span>{working ? <span className="ok"><Icon name="check" size={20} /></span> : <Icon name="next" size={19} />}</Link>
-        <Link className="row" href="/emails"><span className="tile" style={{ background: '#0f8058' }}><Icon name="mail" size={20} /></span><span className="row-text"><b>Emails</b><small>{count ? `${count.toLocaleString('en-IN')} ${count === 1 ? 'person' : 'people'}` : 'None yet'}</small></span><Icon name="next" size={19} /></Link>
+        <Link className="row" href="/setup"><span className="tile"><Icon name="instagram" size={20} /></span><span className="row-text"><b>Instagram setup</b><small>{account?.username ? `Connected as @${account.username}` : 'Not connected yet'}</small></span>{working ? <span className="ok"><Icon name="check" size={20} /></span> : <Icon name="next" size={19} />}</Link>
       </nav>
       {config ? <div className="card pad"><Alerts saved={config.alertTopic} /></div> : null}
       <div className="card pad"><PasswordForm /></div>

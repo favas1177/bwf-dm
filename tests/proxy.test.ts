@@ -16,11 +16,11 @@ const covered = (path: string) => new RegExp('^' + config.matcher[0] + '$').test
 beforeEach(() => { claims = null; refreshed = false })
 
 test('no address slips past the login check', () => {
-  for (const p of ['/', '/rules/x.png', '/rules/1', '/emails/csv', '/a.webp', '/setup.jpg', '/favicon.svg/x']) expect(covered(p), p).toBe(true)
+  for (const p of ['/', '/rules/x.png', '/rules/1', '/people/csv', '/a.webp', '/setup.jpg', '/favicon.svg/x']) expect(covered(p), p).toBe(true)
   for (const p of ['/_next/static/a.js', '/favicon.svg']) expect(covered(p), p).toBe(false)
 })
 test('logged out: private pages go to login, public ones stay open', async () => {
-  for (const p of ['/', '/rules/x.png', '/emails/csv', '/setup', '/loginx', '/go', '/icons/other.png']) expect((await go(p)).headers.get('location'), p).toBe('https://my.site/login')
+  for (const p of ['/', '/rules/x.png', '/people/csv', '/setup', '/loginx', '/go', '/icons/other.png']) expect((await go(p)).headers.get('location'), p).toBe('https://my.site/login')
   for (const p of ['/manifest.webmanifest', '/icons/192.png', '/login', '/welcome', '/privacy', '/data-deletion', '/api/webhook', '/api/daily', '/go/abc']) expect((await go(p)).headers.get('location'), p).toBeNull()
 })
 test('a refreshed session survives a redirect', async () => {

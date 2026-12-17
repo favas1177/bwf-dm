@@ -8,12 +8,12 @@ import { Editor, type EditorProps } from './Editor'
 import { Glow } from './Glow'
 import { Icon } from './Icon'
 
-export function UseRecipe(shared: Pick<EditorProps, 'posts' | 'username' | 'tester' | 'tone'>) {
+export function UseRecipe(shared: Pick<EditorProps, 'posts' | 'username' | 'tester'>) {
   const [code, setCode] = useState(''), [wrong, setWrong] = useState(false), [recipe, setRecipe] = useState<Recipe | null>(null)
   if (recipe) return <Editor {...shared} start={fromRecipeDraft(recipe)} from={recipe.by || 'someone'} />
   return (
     <form className="begin focus" onSubmit={(e) => { e.preventDefault(); const r = fromRecipe(code); setRecipe(r); setWrong(!r) }}>
-      <Glow tone={shared.tone} />
+      <Glow />
       <Link className="round" href="/rules/new" aria-label="Back"><Icon name="back" /></Link>
       <h1>Use a recipe</h1>
       <p className="muted">Paste the code someone shared. You get their messages and buttons, and add your own links.</p>

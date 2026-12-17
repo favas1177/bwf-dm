@@ -20,7 +20,7 @@ const FILTERS: { key: string; label: string; events?: string[] }[] = [
   { key: 'links', label: 'Links sent', events: ['file_delivered'] },
   { key: 'choices', label: 'Choices', events: ['choice'] },
   { key: 'opened', label: 'Opened', events: ['link_click'] },
-  { key: 'emails', label: 'Emails', events: ['email_ask', 'email_saved'] },
+  { key: 'answers', label: 'Answers', events: ['email_ask', 'email_saved', 'ask', 'answer'] },
   { key: 'follow', label: 'Asked to follow', events: ['follow_gate'] },
   { key: 'failed', label: 'Failed', events: ['error'] },
 ]
@@ -39,6 +39,8 @@ function describe(r: LogRow) {
     case 'test': return <>Your test account tried {kw}</>
     case 'email_ask': return <>{who} wanted {kw}, so was asked for their email</>
     case 'email_saved': return <>{who} gave you their email for {kw}</>
+    case 'ask': return <>{who} wanted {kw}, so was asked for their {r.detail?.toLowerCase()}</>
+    case 'answer': return <>{who} gave you their {r.detail?.toLowerCase()} for {kw}</>
     case 'follow_gate': return <>{who} wanted {kw} but doesn’t follow you yet, so was asked to</>
     case 'error': return <b>{r.username ? `A message to ${who} didn’t go out` : 'A message didn’t go out'}</b>
     default: return <>{r.event}</>
@@ -94,7 +96,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const posts = new Map(((postRows as Post[] | null) ?? []).map((p) => [p.media_id, p]))
   const rules = (ruleRows as Pick<Rule, 'id' | 'keyword' | 'button_label' | 'track_clicks' | 'active'>[] | null) ?? []
   const period = report.daily && totals(report.daily, days, zone)
-  const now = period?.now ?? { dms: count(report.by, (s) => isDm(s.event)), links: count(report.by, (s) => s.event === 'file_delivered'), opened: count(report.by, (s) => s.event === 'link_click'), emails: count(report.by, (s) => s.event === 'email_saved'), failed: count(report.by, (s) => s.event === 'error') }
+  const now = period?.now ?? { dms: count(report.by, (s) => isDm(s.event)), links: count(report.by, (s) => s.event === 'file_delivered'), opened: count(report.by, (s) => s.event === 'link_click'), emails: count(report.by, (s) => s.event === 'email_saved' || s.event === 'answer'), failed: count(report.by, (s) => s.event === 'error') }
   const before = period?.before
   const f = funnel(report.by, rules)
   const topRules = ranked(report.by, 'rule_id', 5), topPosts = ranked(report.by, 'media_id', 5)
@@ -110,7 +112,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
 
   return (
     <>
-      <Glow tone="#3550ff" />
+      <Glow />
       <header className="head">
         <h1>Analytics</h1>
         <nav className="seg" aria-label="Period">
@@ -121,7 +123,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
       <dl className="figures">
         <div><dt>DMs sent</dt><dd>{now.dms.toLocaleString('en-IN')}</dd>{before ? <Change now={now.dms} before={before.dms} days={days} /> : null}</div>
         <div><dt>Links opened</dt><dd>{now.opened.toLocaleString('en-IN')}</dd>{before ? <Change now={now.opened} before={before.opened} days={days} short /> : null}</div>
-        <div><dt><Link href="/emails">Emails collected</Link></dt><dd>{now.emails.toLocaleString('en-IN')}</dd>{before ? <Change now={now.emails} before={before.emails} days={days} short /> : null}</div>
+        <div><dt><Link href="/people">Answers</Link></dt><dd>{now.emails.toLocaleString('en-IN')}</dd>{before ? <Change now={now.emails} before={before.emails} days={days} short /> : null}</div>
         <div><dt>{now.failed ? <Link href={`${link(days, 'failed')}#latest`}>Failed</Link> : 'Failed'}</dt><dd>{now.failed.toLocaleString('en-IN')}</dd>{before ? <Change now={now.failed} before={before.failed} days={days} short lessIsBetter /> : null}</div>
       </dl>
 

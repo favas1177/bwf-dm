@@ -1,11 +1,12 @@
 import { headers } from 'next/headers'
 import Link from 'next/link'
-import { ActiveSwitch } from '@/components/ActiveSwitch'
+import { Status, TestActions } from '@/components/Status'
 import { Change } from '@/components/Change'
 import { DayColumns } from '@/components/Columns'
 import { Glow } from '@/components/Glow'
 import { Icon } from '@/components/Icon'
 import { Thumb } from '@/components/Thumb'
+import { askName, asksOf } from '@/lib/ig/ask'
 import { choicesOf, hasEnded } from '@/lib/ig/choices'
 import { titleOf } from '@/lib/ig/match'
 import { keepPostsFresh } from '@/lib/posts'
@@ -14,7 +15,6 @@ import { getReport } from '@/lib/stats'
 import { getState, supabaseAdmin } from '@/lib/supabase/admin'
 import { secretKey } from '@/lib/supabase/keys'
 import { supabaseServer } from '@/lib/supabase/server'
-import { toneOf } from '@/lib/tone'
 import { zoneOf } from '@/lib/zone'
 import { count, isDm, type Post, type Rule } from '@/lib/types'
 
@@ -27,21 +27,23 @@ const PLACES = [
 ]
 
 function whatItDoes(r: Rule) {
-  const choices = choicesOf(r).map((c) => c.title)
-  const what = choices.length ? `Asks ${choices.slice(0, -1).join(', ')} or ${choices.at(-1)}` : r.ask_email ? 'Collects emails' : r.require_follow ? 'Followers first' : 'Sends your link'
-  return hasEnded(r) ? 'Ended' : !r.active && r.testing ? 'Testing with your second account' : r.on_comment === false ? `${what} in ${r.on_dm ? 'DMs' : 'stories'}` : what
+  const choices = choicesOf(r).map((c) => c.title), asks = asksOf(r).map(askName)
+  const what = choices.length ? `Asks ${choices.slice(0, -1).join(', ')} or ${choices.at(-1)}` : 'Sends your link'
+  const first = [r.require_follow && 'follow', ...asks].filter(Boolean).join(', ')
+  return `${what}${r.on_comment === false ? (r.on_dm ? ' in DMs' : ' in stories') : ''}${first ? `. First: ${first}` : ''}`
 }
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ in?: string }> }) {
   const asked = (await searchParams).in, place = PLACES.find((p) => p.key === asked) ?? PLACES[0]
   const supabase = await supabaseServer(), zone = zoneOf(await headers())
   const admin = secretKey() ? supabaseAdmin() : null
-  const [{ data: ruleRows }, { data: postRows }, report, working, problem] = await Promise.all([
+  const [{ data: ruleRows }, { data: postRows }, report, working, problem, tester] = await Promise.all([
     supabase.from('ig_rules').select('*').order('active', { ascending: false }).order('priority').order('id', { ascending: false }),
     supabase.from('ig_posts').select('media_id, caption_preview, thumbnail_url, posted_at').order('posted_at', { ascending: false }),
     getReport(DAYS, zone),
     admin && getState(admin, 'last_webhook_at').catch(() => null),
     admin && getState<string>(admin, 'problem').catch(() => null),
+    admin && getState<string>(admin, 'tester').catch(() => null),
   ])
   const rules = (ruleRows as Rule[] | null) ?? [], list = (postRows as Post[] | null) ?? []
   await keepPostsFresh(list.length > 0)
@@ -49,13 +51,12 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const period = report.daily && totals(report.daily, DAYS, zone)
   const sent = period ? period.now.dms : count(report.by, (s) => isDm(s.event))
   const dmsOf = (id: number) => count(report.by, (s) => s.rule_id === id && isDm(s.event))
-  const best = [...rules].sort((a, b) => dmsOf(b.id) - dmsOf(a.id))[0]
   const setup = working ? null : <p className="note">Instagram isn’t sending comments here yet. <Link href="/setup">Finish setup</Link></p>
 
   if (!rules.length) {
     return (
       <div className="first">
-        <Glow tone={toneOf(0)} />
+        <Glow />
         {setup}
         <h1>Pick a word.<br />Send a link.</h1>
         <p>When someone comments your keyword, they get a DM from you with whatever you want to share.</p>
@@ -64,13 +65,14 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     )
   }
 
-  const shown = rules.filter(place.test)
+  const tests = rules.filter((r) => !r.active && r.testing), shown = rules.filter((r) => place.test(r) && !tests.includes(r))
+  const picture = (r: Rule) => (r.on_comment !== false ? <Thumb post={r.media_id ? posts.get(r.media_id) : undefined} any={r.media_id ? undefined : 'Any reel'} /> : <span className="thumb chat"><Icon name="home" /></span>)
   const newest = list[0]
   const uncovered = newest && !rules.some((r) => r.active && r.on_comment !== false && (!r.media_id || r.media_id === newest.media_id))
 
   return (
     <div className="home">
-      <Glow tone={toneOf(best.id)} cover={best.media_id ? posts.get(best.media_id)?.thumbnail_url : undefined} />
+      <Glow />
       <section className="hero">
         <h1><small>{sent === 1 ? 'DM' : 'DMs'} this week</small>{sent.toLocaleString('en-IN')}</h1>
         {period ? <Change now={period.now.dms} before={period.before.dms} days={DAYS} /> : null}
@@ -78,6 +80,12 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       </section>
 
       <section className="list">
+        {tests.map((r) => (
+          <section key={r.id} className="card testing" aria-label={`${titleOf(r.keyword)} is in test mode`}>
+            <Link href={`/rules/${r.id}`}><span className="cov">{picture(r)}<em>Testing</em></span><span><b>{titleOf(r.keyword)}</b><small>{tester ? `Only @${tester} gets this` : 'Only your second account gets this'}</small></span><Icon name="next" size={19} /></Link>
+            <TestActions id={r.id} />
+          </section>
+        ))}
         {setup}
         {working && problem ? <p className="note bad">{problem} <Link href={problem.includes('Analytics') ? '/activity?show=failed#latest' : '/setup'}>{problem.includes('Analytics') ? 'See what failed' : 'Open setup'}</Link></p> : null}
         {uncovered ? <p className="note">Your newest reel has no keyword yet. <Link href={`/rules/new?media=${newest.media_id}`}>Add one</Link></p> : null}
@@ -88,15 +96,15 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               const dms = dmsOf(r.id), ended = hasEnded(r)
               return (
                 <article key={r.id} className={r.active && !ended ? undefined : 'off'}>
-                  {r.on_comment !== false ? <Thumb post={r.media_id ? posts.get(r.media_id) : undefined} any={r.media_id ? undefined : 'Any'} /> : <span className="thumb chat"><Icon name="home" /></span>}
+                  {picture(r)}
                   <div><h2><Link href={r.active || ended ? `/rules/${r.id}/results` : `/rules/${r.id}`}>{titleOf(r.keyword)}</Link></h2><p>{whatItDoes(r)}</p></div>
                   <b><span className="sr-only">DMs this week: </span>{dms.toLocaleString('en-IN')}</b>
-                  <ActiveSwitch id={r.id} active={r.active} keyword={titleOf(r.keyword)} />
+                  <Status id={r.id} now={r.active ? 'live' : 'off'} name={titleOf(r.keyword)} tester={tester ?? ''} ended={ended} />
                 </article>
               )
             })}
           </div>
-        ) : <p className="muted pad">No automation listens here yet. <Link href="/rules/new">Make one</Link></p>}
+        ) : <p className="muted pad">{tests.length ? 'Nothing else here yet.' : 'No automation listens here yet.'} <Link href="/rules/new">Make one</Link></p>}
       </section>
     </div>
   )
