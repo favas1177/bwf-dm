@@ -28,11 +28,11 @@ A free tool by [@buildwithfavas](https://www.instagram.com/buildwithfavas/).
 
 It uses Meta's official Instagram API. You never give anyone your Instagram password.
 
-![Building an automation, with a live preview of the chat](docs/images/editor.jpg)
+![The editor: you build the automation inside the chat](docs/images/editor.jpg)
 
 <p>
-  <img src="docs/images/analytics-phone.jpg" width="270" alt="Analytics on a phone">
-  <img src="docs/images/posts-phone.jpg" width="270" alt="Posts on a phone">
+  <img src="docs/images/editor-phone.jpg" width="270" alt="The editor on a phone">
+  <img src="docs/images/results-phone.jpg" width="270" alt="How many people chose each button">
 </p>
 
 On your phone, open your site and choose **Add to Home Screen**. It then opens like an app.
