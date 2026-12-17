@@ -13,6 +13,7 @@ A free tool by [@buildwithfavas](https://www.instagram.com/buildwithfavas/).
 - **Comments, story replies and DMs.** One keyword works in all three, or only where you want it.
 - **A keyword per reel,** or one for every post. Give an automation several, like `build, kit, link`. Any language, Malayalam included.
 - **No spam.** One DM per person a day, if you want, and DMs can need the keyword on its own so chats are left alone.
+- **Easy to build.** Four simple questions, one per screen, then you’re live. Made for phones.
 - **Let them choose.** Ask “Which one do you need?” with up to 3 buttons. Each sends only its own link, and typing the answer works too.
 - **A button in the DM.** They tap it, then get the link. Or send the link straight away.
 - **Try it first.** Test with your second account before anyone else gets a DM.
@@ -28,7 +29,7 @@ A free tool by [@buildwithfavas](https://www.instagram.com/buildwithfavas/).
 
 It uses Meta's official Instagram API. You never give anyone your Instagram password.
 
-![The editor: you build the automation inside the chat](docs/images/editor.jpg)
+![An automation in plain words, with the chat beside it](docs/images/editor.jpg)
 
 <p>
   <img src="docs/images/editor-phone.jpg" width="270" alt="The editor on a phone">

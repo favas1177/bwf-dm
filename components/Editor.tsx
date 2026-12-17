@@ -3,8 +3,7 @@
 import Link from 'next/link'
 import { startTransition, useActionState, useEffect, useState } from 'react'
 import { saveRule, saveTester, type SaveState } from '@/app/actions'
-import type { Draft } from '@/lib/draft'
-import { toForm } from '@/lib/draft'
+import { toForm, withHttps, type Draft } from '@/lib/draft'
 import { MAX_CHOICES } from '@/lib/ig/choices'
 import { keywordsOf, titleOf } from '@/lib/ig/match'
 import type { Choice, Post } from '@/lib/types'
@@ -16,39 +15,76 @@ import { Thumb } from './Thumb'
 export type EditorProps = {
   id?: number; start: Draft; active?: boolean; posts: Post[]; username: string; tester: string; tone: string
   from?: string // whose recipe this is
-  list?: React.ReactNode // the other automations, shown beside the chat on a wide screen
+  list?: React.ReactNode // the other automations, shown beside this one on a wide screen
 }
-type Open = '' | 'where' | 'reply' | 'choice' | 'extras' | 'test'
+type Set = <K extends keyof Draft>(k: K, val: Draft[K]) => void
+
+// One question per screen. `check` is the whole automation in plain words, and where a saved one opens.
+const STEPS = ['word', 'where', 'say', 'pick'] as const
+type Step = (typeof STEPS)[number] | 'check'
 
 const NOTHING: SaveState = {} // one object, so the first render isn't mistaken for news
-const domain = (url: string) => url.replace(/^https?:\/\/(www\.)?/i, '').split(/[/?#]/)[0]
+const domain = (url: string) => withHttps(url).replace(/^https?:\/\/(www\.)?/i, '').split(/[/?#]/)[0]
+const isLink = (url: string) => /^https?:\/\/[^\s/]+\.\S+$/i.test(withHttps(url))
 const pad = (n: number) => String(n).padStart(2, '0')
 // The date field speaks local time, the database doesn't.
 const toLocal = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}` }
 const inAWeek = () => { const d = new Date(Date.now() + 7 * 864e5); d.setHours(21, 0, 0, 0); return d.toISOString() }
 
-const Say = ({ value, set, label, placeholder, max, mine }: { value: string; set: (v: string) => void; label: string; placeholder: string; max?: number; mine?: boolean }) =>
-  <textarea className={mine ? 'bub mine' : 'bub'} aria-label={label} placeholder={placeholder} value={value} maxLength={max} rows={1} onChange={(e) => set(e.target.value)} />
+// What still stops someone from moving on, in words that say what to do.
+function missing(step: Step, v: Draft): string {
+  if (step === 'word' && !keywordsOf(v.keyword).length) return 'Type a word first.'
+  if (step === 'where' && !v.on_comment && !v.on_story && !v.on_dm) return 'Choose at least one place.'
+  if (step === 'say' && !v.dm_text.trim()) return 'Write a short message first.'
+  if (step === 'pick') {
+    for (const [i, c] of v.choices.entries()) {
+      const which = v.choices.length > 1 ? c.title.trim() || `button ${i + 1}` : ''
+      if (!v.direct && !c.title.trim()) return `Give ${v.choices.length > 1 ? `button ${i + 1}` : 'the button'} a name.`
+      if (!c.url.trim()) return which ? `Add the link for ${which}.` : 'Add your link first.'
+      if (!isLink(c.url)) return `${which ? `The link for ${which}` : 'That link'} doesn’t look right. Copy it again from your browser.`
+    }
+  }
+  return ''
+}
 
 export function Editor({ id, start, active = false, posts, username, tester: savedTester, tone, from, list }: EditorProps) {
   const [state, action, pending] = useActionState<SaveState, FormData>(saveRule, NOTHING)
   const [v, setV] = useState(start)
-  const [open, setOpen] = useState<Open>('')
-  const [picked, setPicked] = useState(0)
+  const [step, setStep] = useState<Step>(id ? 'check' : 'word')
+  const [guided, setGuided] = useState(!id) // walking through it for the first time
+  const [open, setOpen] = useState<'' | 'extras' | 'test'>('')
   const [tester, setTester] = useState(savedTester)
   const [seen, setSeen] = useState(NOTHING) // the last answer that was acted on
   const [changed, setChanged] = useState(false)
   const [fixing, setFixing] = useState(false) // they changed something since the last message, so it may no longer be true
+  const [nudge, setNudge] = useState('')
 
-  const set = <K extends keyof Draft>(k: K, val: Draft[K]) => { setChanged(true); setFixing(true); setV((s) => ({ ...s, [k]: val })) }
-  const at = Math.min(picked, v.choices.length - 1), one = v.choices[at], several = !v.direct && v.choices.length > 1
-  const edit = (change: Partial<Choice>) => set('choices', v.choices.map((c, i) => (i === at ? { ...c, ...change } : c)))
+  const set: Set = (k, val) => { setChanged(true); setFixing(true); setNudge(''); setV((s) => ({ ...s, [k]: val })) }
   const save = (go: 'live' | 'test' | 'save', wins = '') => startTransition(() => action(toForm(v, id, go, wins)))
 
-  // When a button is the problem, open it. React runs this again with the new state before painting.
+  // The phone's back button goes one question back, not out of the page.
+  const go = (to: Step) => { setNudge(''); setStep(to); window.history.pushState(null, '', `#${to}`); window.scrollTo(0, 0) }
+  useEffect(() => {
+    const back = () => { const at = window.location.hash.slice(1) as Step; setNudge(''); setStep([...STEPS, 'check'].includes(at) ? at : id ? 'check' : 'word') }
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [id])
+  const next = () => {
+    const stop = missing(step, v)
+    if (stop) return setNudge(stop)
+    const after = guided ? STEPS[STEPS.indexOf(step as (typeof STEPS)[number]) + 1] ?? 'check' : 'check'
+    if (after === 'check') setGuided(false)
+    go(after)
+  }
+  // Going live with something missing opens that question, instead of only saying so.
+  const ready = (then: () => void) => {
+    const gap = STEPS.find((s) => missing(s, v))
+    if (!gap) return then()
+    go(gap); setNudge(missing(gap, v))
+  }
+
   if (state !== seen) {
     setSeen(state); setFixing(false)
-    if (state.choice !== undefined) { setPicked(state.choice); setOpen('choice') }
     if (state.saved) setChanged(false)
   }
   useEffect(() => {
@@ -58,159 +94,212 @@ export function Editor({ id, start, active = false, posts, username, tester: sav
     return () => window.removeEventListener('beforeunload', warn)
   }, [changed])
 
-  const post = posts.find((p) => p.media_id === v.media_id)
-  const keyword = keywordsOf(v.keyword)[0] ?? ''
-  const places = [v.on_comment && 'comment', v.on_story && 'reply to a story', v.on_dm && 'message you'].filter(Boolean) as string[]
-  const reply = v.public_reply.split('\n').map((l) => l.trim()).find(Boolean)
-  const tap = v.direct ? '' : one.title || 'Your button'
+  const post = posts.find((p) => p.media_id === v.media_id), word = keywordsOf(v.keyword)[0] ?? ''
+  const several = !v.direct && v.choices.length > 1, at = STEPS.indexOf(step as (typeof STEPS)[number])
 
-  const sheets: Record<Exclude<Open, ''>, React.ReactNode> = {
-    where: (
-      <Sheet title="Where should it listen?" onClose={() => setOpen('')}>
-        <label className="lab">Keyword<input className="inp big" value={v.keyword} onChange={(e) => set('keyword', e.target.value)} placeholder="build" autoCapitalize="none" autoComplete="off" autoFocus={!v.keyword} /></label>
-        <p className="hint">Any language. For more than one, use commas: build, kit, link.</p>
-        <div className="seg3" role="group" aria-label="Where">
-          {([['on_comment', 'Comments'], ['on_story', 'Stories'], ['on_dm', 'DMs']] as const).map(([k, label]) => <button key={k} type="button" aria-pressed={v[k]} onClick={() => set(k, !v[k])}>{label}</button>)}
+  if (step !== 'check') {
+    return (
+      <form className="ask focus" onSubmit={(e) => { e.preventDefault(); next() }}>
+        <Glow tone={tone} cover={post?.thumbnail_url} />
+        <header>
+          {guided && at === 0 ? <Link className="round" href="/rules/new" aria-label="Back"><Icon name="back" /></Link> : <button type="button" className="round" aria-label="Back" onClick={() => window.history.back()}><Icon name="back" /></button>}
+          {guided ? <div className="dots" role="img" aria-label={`Question ${at + 1} of ${STEPS.length}`}>{STEPS.map((s, i) => <i key={s} className={i <= at ? 'on' : ''} />)}</div> : <span />}
+          <span className="count">{guided ? `${at + 1} of ${STEPS.length}` : ''}</span>
+        </header>
+        {from && guided && at === 0 ? <p className="note">From @{from}’s recipe. You only need to check it and add your own links.</p> : null}
+        <div className="q" key={step}>
+          {step === 'word' ? <Word {...{ v, set }} /> : step === 'where' ? <Where {...{ v, set, posts }} /> : step === 'say' ? <SayIt {...{ v, set, several }} /> : <Pick {...{ v, set, several }} />}
         </div>
-        <p className="hint">Pick one, or all three.{v.on_story ? ' In stories a reaction doesn’t count, only the word.' : ''}</p>
-        {v.on_dm ? <div className="rows"><Toggle on={v.dm_exact} set={(on) => set('dm_exact', on)} title="Only when it’s the whole message" hint={v.dm_exact ? `In DMs, “Hi, I saw your ${keyword || 'build'} reel” is left for you` : 'In DMs it also counts inside a sentence, so a normal chat can set it off'} /></div> : null}
-        {v.on_comment ? (
-          <>
-            <p className="hint">Any reel also covers your next one.</p>
-            <div className="pick">
-              <button type="button" className="any" aria-pressed={!v.media_id} onClick={() => set('media_id', '')}>Any<br />reel</button>
-              {posts.map((p) => <button key={p.media_id} type="button" aria-pressed={v.media_id === p.media_id} aria-label={p.caption_preview ?? 'A reel'} title={p.caption_preview ?? undefined} onClick={() => set('media_id', p.media_id)}><Thumb post={p} /></button>)}
-            </div>
-          </>
-        ) : null}
-      </Sheet>
-    ),
-    reply: (
-      <Sheet title="Your public reply" onClose={() => setOpen('')}>
-        <textarea className="inp" aria-label="Replies, one per line" rows={4} value={v.public_reply} onChange={(e) => set('public_reply', e.target.value)} autoFocus />
-        <p className="hint">One reply per line. A random one goes under each comment, so they don’t look copy-pasted. Empty means no public reply.</p>
-      </Sheet>
-    ),
-    choice: <Sheet title={v.direct ? 'The link' : `${one.title || 'This button'} gets`} onClose={() => setOpen('')}><ChoiceFields {...{ v, set, edit, one, several, at, setPicked, setOpen }} /></Sheet>,
-    extras: <Sheet title="Extras" onClose={() => setOpen('')}><Extras {...{ v, set }} /></Sheet>,
-    test: <TestSheet {...{ tester, setTester, keyword, v, onClose: () => setOpen(''), run: () => { setOpen(''); save('test') } }} />,
+        {nudge ? <p className="note bad" role="alert">{nudge}</p> : null}
+        <div className="go"><button className="btn">{guided ? 'Next' : 'Done'}</button></div>
+      </form>
+    )
   }
 
+  const places = [v.on_comment && (post ? 'comments on your reel' : 'comments on any reel'), v.on_story && 'replies to your story', v.on_dm && 'sends you a DM'].filter(Boolean).join(', or ')
+  const extras = [v.require_follow && !v.direct && 'Has to follow you first', v.ask_email && !v.direct && 'Gives you their email first', v.ends_at && 'Ends on a date'].filter(Boolean) as string[]
   return (
-    <div className="edit focus">
+    <div className="plan focus">
       <Glow tone={tone} cover={post?.thumbnail_url} />
-      <header className="edit-top">
+      <header>
         <Link className="round" href="/" aria-label="Back to Home"><Icon name="back" /></Link>
-        <h1>{v.keyword ? titleOf(v.keyword) : 'New automation'}</h1>
-        <div>
-          {active ? null : <button type="button" className="link" disabled={pending} onClick={() => setOpen('test')}>Test</button>}
-          <button type="button" className="btn small" disabled={pending || (active && !changed)} onClick={() => save(active ? 'save' : 'live')}>{pending ? 'Saving…' : active ? (changed ? 'Save' : 'Saved') : 'Go live'}</button>
-        </div>
+        <h1>{id ? titleOf(v.keyword) : 'Ready? Check it once'}</h1>
+        {id ? <Link className="round" href={`/rules/${id}/results`} aria-label="Results"><Icon name="analytics" size={20} /></Link> : null}
       </header>
-
-      <div className="edit-grid">
+      <div className="plan-grid">
         {list}
-        <div className="stage">
-          {from ? <p className="note">From @{from}’s recipe. Add your own {v.choices.length > 1 ? 'links' : 'link'}, then go live.</p> : null}
+        <div className="story">
           {state.error && !fixing ? <p className="note bad" role="alert">{state.error}</p> : null}
-          {state.saved === 'test' && !fixing ? <p className="note good" role="status">Ready. {v.on_comment ? `Comment “${keyword}”` : `Send “${keyword}” as a DM`} from @{tester} and the DM should arrive. Nobody else gets it.</p> : null}
-          {state.note ? <p className="note" role="status">{state.note}</p> : null}
+          {state.saved === 'test' && !fixing ? <p className="note good" role="status">Test is on. {v.on_comment ? `Comment “${word}”` : `Send “${word}”`} from @{tester} and the DM should arrive. Nobody else gets it.</p> : null}
+          {state.saved === 'saved' && !fixing ? <p className="note good" role="status">{state.note ?? 'Saved.'}</p> : null}
 
-          <div className="card trigger">
-            <button type="button" onClick={() => setOpen('where')}>
-              {v.on_comment ? <Thumb post={post} any={post ? undefined : 'Any reel'} /> : <span className="thumb chat"><Icon name="home" size={25} /></span>}
-              <span><small>When they {places.length ? places.join(' or ') : '…'}</small><strong className={keyword ? '' : 'todo-word'}>{v.keyword ? titleOf(v.keyword) : 'Add your keyword'}</strong>{v.on_comment ? <small>{post ? post.caption_preview ?? 'On one reel' : 'On any reel'}</small> : v.on_dm && v.dm_exact ? <small>Only as the whole message</small> : null}</span>
-              <Icon name="next" size={20} />
-            </button>
-            {v.on_comment ? <button type="button" className="under" onClick={() => setOpen('reply')}><Icon name="reply" size={19} /><span>{reply ?? 'No public reply'}</span><Icon name="next" size={18} /></button> : null}
-          </div>
-
-          <div className="chat2">
-            <Say label="The message they get" placeholder="Write the message they get" value={v.dm_text} max={v.direct ? 1000 : 640} set={(t) => set('dm_text', t)} />
-            {v.direct ? null : (
-              <div className="opts">
-                {v.choices.map((c, i) => (
-                  <button key={i} type="button" className="opt" aria-pressed={several ? i === at : undefined} onClick={() => { setPicked(i); if (!several || i === at || !c.url) setOpen('choice') }}>
-                    <span>{c.title || 'Name this button'}</span>{c.url ? <Icon name={several && i !== at ? 'check' : 'pencil'} size={17} /> : <em>Add link</em>}
-                  </button>
-                ))}
-                {v.choices.length < MAX_CHOICES ? <button type="button" className="opt more" onClick={() => { set('choices', [...v.choices, { title: '', text: 'Here you go 👇', url: '', words: '' }]); setPicked(v.choices.length); setOpen('choice') }}><Icon name="plus" size={17} /><span>{v.choices.length === 1 ? 'Let them choose: add a button' : 'Add a button'}</span></button> : null}
-              </div>
+          <Part n={1} title={`Someone ${places}`} change={() => go('word')} also={['Change where', () => go('where')]}>
+            <div className="said">{v.on_comment ? <Thumb post={post} any={post ? undefined : 'Any reel'} /> : <span className="thumb chat"><Icon name="home" size={22} /></span>}<p className="bub me">{keywordsOf(v.keyword).slice(0, 3).join(' or ') || '…'}</p></div>
+          </Part>
+          <Part n={2} title={several ? 'They get your question' : 'They get your message'} change={() => go('say')}>
+            <p className="bub">{v.dm_text || '…'}</p>
+            {v.direct ? null : <div className="names">{v.choices.map((c, i) => <span key={i}>{c.title || '…'}</span>)}</div>}
+          </Part>
+          <Part n={3} title={several ? 'They tap one, and get its link' : v.direct ? 'Your link is in it' : 'They tap, and get your link'} change={() => go('pick')}>
+            <ul className="gets">{v.choices.slice(0, v.direct ? 1 : undefined).map((c, i) => <li key={i}>{several ? <b>{c.title || `Button ${i + 1}`}</b> : null}<span className={c.url ? '' : 'todo-word'}><Icon name="link" size={17} />{c.url ? domain(c.url) : 'No link yet'}</span></li>)}</ul>
+          </Part>
+          <button type="button" className="card row more" onClick={() => setOpen('extras')}><span className="tile"><Icon name="plus" size={20} /></span><span className="row-text"><b>More options</b><small>{extras.length ? extras.join('. ') : 'Follow first, email, end date. You can skip these.'}</small></span><Icon name="next" size={19} /></button>
+          <div className="go">
+            {active ? <button type="button" className="btn" disabled={pending || !changed} onClick={() => ready(() => save('save'))}>{pending ? 'Saving…' : changed ? 'Save' : 'Live and saved'}</button> : (
+              <><button type="button" className="btn quiet" disabled={pending} onClick={() => ready(() => setOpen('test'))}>Test it</button><button type="button" className="btn" disabled={pending} onClick={() => ready(() => save('live'))}>{pending ? 'Saving…' : 'Go live'}</button></>
             )}
-            {tap ? <p className="bub me">{tap}</p> : null}
-            {!v.direct && v.require_follow ? (
-              <><p className="when">If they don’t follow you yet</p><Say label="What to say if they don’t follow yet" placeholder={`Follow @${username || 'you'} first, then tap the button below 👇`} value={v.follow_text} max={640} set={(t) => set('follow_text', t)} /><p className="opt still">I followed ✅</p></>
-            ) : null}
-            {!v.direct && v.ask_email ? (
-              <><Say label="How to ask for their email" placeholder="Last step: what’s your email? Type it here and I’ll send the link right away." value={v.email_text} max={640} set={(t) => set('email_text', t)} /><p className="bub me">me@example.com</p></>
-            ) : null}
-            <div className="answer">
-              <button type="button" className={one.url ? 'site' : 'site missing'} onClick={() => setOpen('choice')}><span><Icon name="link" size={21} /></span><b>{one.url ? domain(one.url) : 'Add the link'}</b></button>
-              {v.direct ? null : <textarea aria-label={`Message with the link${several ? ` for ${one.title}` : ''}`} placeholder="Here you go 👇" rows={1} value={one.text} maxLength={900} onChange={(e) => edit({ text: e.target.value })} />}
-            </div>
-            {v.ends_at ? <><p className="when">After <EndDate iso={v.ends_at} /></p><Say label="After the end date they get" placeholder="Nothing. Write something here if you want to tell them." value={v.ended_text} max={1000} set={(t) => set('ended_text', t)} /></> : null}
           </div>
         </div>
-
-        <aside className="panel2">
-          <section className="card pad"><h2>{v.direct ? 'The link' : `${one.title || 'This button'} gets`}</h2><ChoiceFields {...{ v, set, edit, one, several, at, setPicked, setOpen }} /></section>
-          <section className="card"><Extras {...{ v, set }} /></section>
-        </aside>
+        <aside className="phone" aria-label="How it looks in Instagram"><Chat {...{ v, several, word, username }} /></aside>
       </div>
 
-      <div className="tools">
-        {([['follow', 'Follow first', v.require_follow], ['mail', 'Email', v.ask_email], ['clock', 'End date', Boolean(v.ends_at)]] as const).map(([icon, label, on]) => <button key={label} type="button" className={on ? 'on' : ''} onClick={() => setOpen('extras')}><Icon name={icon} size={22} />{label}</button>)}
-        {id ? <Link href={`/rules/${id}/results`}><Icon name="analytics" size={22} />Results</Link> : <button type="button" onClick={() => setOpen('test')}><Icon name="play" size={22} />Test</button>}
-      </div>
-
-      {open ? sheets[open] : null}
-      {state.clash && state === seen && !pending ? <Clash key={state.at} {...state.clash} pick={(w) => save(active ? 'save' : 'live', w)} /> : null}
+      {open === 'extras' ? <Extras {...{ v, set, username }} onClose={() => setOpen('')} /> : null}
+      {open === 'test' ? <TestSheet {...{ tester, setTester, word, v }} onClose={() => setOpen('')} run={() => { setOpen(''); save('test') }} /> : null}
+      {state.clash && state === seen && !fixing && !pending ? <Clash key={state.at} {...state.clash} pick={(w) => save(active ? 'save' : 'live', w)} /> : null}
     </div>
   )
 }
 
-function EndDate({ iso }: { iso: string }) {
-  return <span suppressHydrationWarning>{new Date(iso).toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span>
+function Part({ n, title, change, also, children }: { n: number; title: string; change: () => void; also?: [string, () => void]; children: React.ReactNode }) {
+  return (
+    <section className="card part3">
+      <header><i aria-hidden="true">{n}</i><h2>{title}</h2><button type="button" className="chip" onClick={change} aria-label={`Change: ${title}`}>Change</button></header>
+      {children}
+      {also ? <button type="button" className="link also" onClick={also[1]}>{also[0]}</button> : null}
+    </section>
+  )
 }
 
-type Fields = {
-  v: Draft; set: <K extends keyof Draft>(k: K, val: Draft[K]) => void; edit: (c: Partial<Choice>) => void; one: Choice; several: boolean; at: number
-  setPicked: (i: number) => void; setOpen: (o: Open) => void
-}
+type Q = { v: Draft; set: Set }
 
-function ChoiceFields({ v, set, edit, one, several, at, setPicked, setOpen }: Fields) {
+function Word({ v, set }: Q) {
+  const words = keywordsOf(v.keyword)
   return (
     <>
-      {v.direct ? null : <label className="lab">Button<input className="inp" value={one.title} maxLength={20} placeholder="Send it to me" onChange={(e) => edit({ title: e.target.value })} /></label>}
-      <label className="lab">Link<input className="inp" type="url" inputMode="url" value={one.url} placeholder="https://" onChange={(e) => edit({ url: e.target.value.trim() })} /></label>
-      {several ? <label className="lab">Typing works too<input className="inp" value={one.words} maxLength={200} placeholder="Other words, like: apk, play store" onChange={(e) => edit({ words: e.target.value })} /></label> : null}
-      {several ? <p className="hint">If they type “{one.title || 'the button'}”{one.words ? ' or one of these' : ''} instead of tapping, they get this link.</p> : null}
-      <div className="rows">
-        <Toggle on={v.track_clicks} set={(on) => set('track_clicks', on)} title="Count who opens it" hint="They see a short link from your site" />
-        {several ? null : <Toggle on={!v.direct} set={(on) => { if (on && !one.title) edit({ title: 'Send it to me' }); set('direct', !on) }} title="Ask with a button first" hint={v.direct ? 'Off: the link is in the first message' : 'Their tap lets you message them for 24 hours'} />}
-      </div>
-      {several ? <button type="button" className="link bad" onClick={() => { set('choices', v.choices.filter((_, i) => i !== at)); setPicked(0); setOpen('') }}>Remove this button</button> : null}
+      <h1><label htmlFor="q">What word should people type?</label></h1>
+      <input id="q" className="inp huge" value={v.keyword} onChange={(e) => set('keyword', e.target.value)} placeholder="build" autoCapitalize="none" autoComplete="off" enterKeyHint="next" autoFocus />
+      <p className="hint">{words.length > 1 ? `Any of these ${words.length} words works.` : 'Short and easy to spell is best. Any language works. Want more than one? Put a comma between them.'}</p>
     </>
   )
 }
 
-function Extras({ v, set }: Pick<Fields, 'v' | 'set'>) {
+function Where({ v, set, posts }: Q & { posts: Post[] }) {
+  const places = [['on_comment', 'Under my reels', 'In the comments'], ['on_story', 'On my stories', 'When they reply to one'], ['on_dm', 'In my DMs', 'When they message me']] as const
   return (
-    <div className="rows">
-      {v.direct ? <p className="hint pad">“Follow first” and “Email” need a button, so people can answer.</p> : (
+    <>
+      <h1>Where will they type it?</h1>
+      <div className="big-ticks">
+        {places.map(([k, title, hint]) => <button key={k} type="button" role="checkbox" aria-checked={v[k]} onClick={() => set(k, !v[k])}><span className="row-text"><b>{title}</b><small>{hint}</small></span><i aria-hidden="true">{v[k] ? <Icon name="check" size={18} /> : null}</i></button>)}
+      </div>
+      {v.on_comment ? (
         <>
-          <Toggle on={v.require_follow} set={(on) => set('require_follow', on)} title="Follow first" hint="Only followers get the link" icon={<Icon name="follow" size={20} />} tint="#4c65f4" />
-          <Toggle on={v.ask_email} set={(on) => set('ask_email', on)} title="Ask for their email" hint="Before the link. Each person is asked once" icon={<Icon name="mail" size={20} />} tint="#b4521f" />
+          <h2>Which reel?</h2>
+          <div className="pick">
+            <button type="button" className="any" aria-pressed={!v.media_id} onClick={() => set('media_id', '')}>Any<br />reel</button>
+            {posts.map((p) => <button key={p.media_id} type="button" aria-pressed={v.media_id === p.media_id} aria-label={p.caption_preview ?? 'A reel'} title={p.caption_preview ?? undefined} onClick={() => set('media_id', p.media_id)}><Thumb post={p} /></button>)}
+          </div>
+          <p className="hint">“Any reel” also works on the next one you post.</p>
         </>
-      )}
-      {v.on_comment ? <Toggle on={v.once_a_day} set={(on) => set('once_a_day', on)} title="One DM a day" hint="However often they comment" icon={<Icon name="home" size={20} />} tint="#0f8058" /> : null}
-      <Toggle on={Boolean(v.ends_at)} set={(on) => set('ends_at', on ? inAWeek() : '')} title="End date" hint="Then it stops, or says something else" icon={<Icon name="clock" size={20} />} tint="#9a3a78" />
-      {v.ends_at ? <label className="lab pad">Ends on<input suppressHydrationWarning className="inp" type="datetime-local" value={toLocal(v.ends_at)} onChange={(e) => { if (e.target.value) set('ends_at', new Date(e.target.value).toISOString()) }} /></label> : null}
+      ) : null}
+    </>
+  )
+}
+
+const IDEAS = { several: ['Hey! Which one do you need?', 'Which phone do you use?', 'What are you looking for?'], one: ['Hey! Want the link from the reel?', 'Here’s what you asked for 👇', 'Thanks for your comment! Tap below 👇'] }
+
+function SayIt({ v, set, several }: Q & { several: boolean }) {
+  return (
+    <>
+      <h1><label htmlFor="q">{several ? 'What will you ask them?' : 'What will you say to them?'}</label></h1>
+      <textarea id="q" className="inp talk" rows={3} value={v.dm_text} maxLength={v.direct ? 1000 : 640} placeholder={several ? 'Which one do you need?' : 'Want the link?'} onChange={(e) => set('dm_text', e.target.value)} />
+      <p className="hint">This is the first DM they get. Or use one of these:</p>
+      <div className="ideas">{IDEAS[several ? 'several' : 'one'].map((t) => <button key={t} type="button" aria-pressed={v.dm_text === t} onClick={() => set('dm_text', t)}>{t}</button>)}</div>
+    </>
+  )
+}
+
+function Pick({ v, set, several }: Q & { several: boolean }) {
+  const edit = (i: number, change: Partial<Choice>) => set('choices', v.choices.map((c, n) => (n === i ? { ...c, ...change } : c)))
+  const list = v.direct ? v.choices.slice(0, 1) : v.choices
+  return (
+    <>
+      <h1>{several ? 'What can they pick?' : 'What link do they get?'}</h1>
+      <p className="hint">{several ? 'Each button sends only its own link.' : v.direct ? 'It’s sent in your first message.' : 'They tap the button, then get it.'}</p>
+      <div className="makes">
+        {list.map((c, i) => (
+          <section key={i} className="card make">
+            {several ? <header><i aria-hidden="true">{i + 1}</i><h2>Button {i + 1}</h2><button type="button" className="round" aria-label={`Remove button ${i + 1}`} onClick={() => set('choices', v.choices.filter((_, n) => n !== i))}><Icon name="close" size={17} /></button></header> : null}
+            {v.direct ? null : <label className="lab">The button says<input className="inp" value={c.title} maxLength={20} placeholder={['iPhone', 'Android', 'Website'][i]} onChange={(e) => edit(i, { title: e.target.value })} /></label>}
+            <label className="lab">The link<span className="paste"><input className="inp" type="text" inputMode="url" autoCapitalize="none" autoComplete="off" value={c.url} placeholder="Paste it here" onChange={(e) => edit(i, { url: e.target.value.trim() })} onBlur={() => { if (c.url !== withHttps(c.url)) edit(i, { url: withHttps(c.url) }) }} /><Paste put={(url) => edit(i, { url: withHttps(url) })} /></span></label>
+            {v.direct ? null : (
+              <details className="extra"><summary>Add a message (optional)</summary>
+                <label className="lab">Message with the link<input className="inp" value={c.text} maxLength={900} placeholder="Here you go 👇" onChange={(e) => edit(i, { text: e.target.value })} /></label>
+                {several ? <label className="lab">Other words that mean this<input className="inp" value={c.words} maxLength={200} placeholder="apk, play store" onChange={(e) => edit(i, { words: e.target.value })} /><small className="hint">Some people type instead of tapping. These words send this link too.</small></label> : null}
+              </details>
+            )}
+          </section>
+        ))}
+        {!v.direct && v.choices.length < MAX_CHOICES ? <button type="button" className="opt more" onClick={() => set('choices', [...v.choices, { title: '', text: 'Here you go 👇', url: '', words: '' }])}><Icon name="plus" size={18} /><span>{several ? 'Add one more button' : 'Add another button, so they can choose'}</span></button> : null}
+      </div>
+    </>
+  )
+}
+
+// One tap instead of a long press. Hidden where the browser doesn't allow it.
+function Paste({ put }: { put: (text: string) => void }) {
+  const [can, setCan] = useState(true)
+  if (!can) return null
+  return <button type="button" className="chip" onClick={async () => { try { const t = (await navigator.clipboard.readText()).trim(); if (t) put(t.slice(0, 2000)) } catch { setCan(false) } }}>Paste</button>
+}
+
+// The finished conversation, shown beside the steps on a wide screen.
+function Chat({ v, several, word, username }: { v: Draft; several: boolean; word: string; username: string }) {
+  const one = v.choices[0], reply = v.public_reply.split('\n').map((l) => l.trim()).find(Boolean)
+  return (
+    <div className="chat2">
+      {v.on_comment ? <p className="hint"><b>someone</b> {word || '…'}{reply ? <><br /><b>{username || 'you'}</b> {reply}</> : null}</p> : <p className="bub me">{word || '…'}</p>}
+      <p className="bub">{v.dm_text || '…'}</p>
+      {v.direct ? null : <div className="opts">{v.choices.map((c, i) => <span key={i} className="opt" aria-pressed={several && i === 0 ? true : undefined}>{c.title || '…'}</span>)}</div>}
+      {v.direct ? null : <p className="bub me">{one.title || '…'}</p>}
+      {v.require_follow && !v.direct ? <p className="bub">{v.follow_text || `Follow @${username || 'you'} first, then tap again 👇`}</p> : null}
+      {v.ask_email && !v.direct ? <><p className="bub">{v.email_text || 'Last step: what’s your email?'}</p><p className="bub me">me@example.com</p></> : null}
+      <p className="bub">{v.direct ? '' : `${one.text}\n`}<u>{one.url ? domain(one.url) : 'your link'}</u></p>
     </div>
   )
 }
 
-function TestSheet({ tester, setTester, keyword, v, onClose, run }: { tester: string; setTester: (t: string) => void; keyword: string; v: Draft; onClose: () => void; run: () => void }) {
+function Extras({ v, set, username, onClose }: Q & { username: string; onClose: () => void }) {
+  const word = keywordsOf(v.keyword)[0] || 'build'
+  return (
+    <Sheet title="More options" onClose={onClose}>
+      <p className="hint">You don’t need any of these. Switch on what you like.</p>
+      <div className="rows">
+        {v.direct ? null : (
+          <>
+            <Toggle on={v.require_follow} set={(on) => set('require_follow', on)} title="Must follow me first" hint="Then they get the link" icon={<Icon name="follow" size={20} />} tint="#4c65f4" />
+            {v.require_follow ? <label className="lab pad">What to say<textarea className="inp" rows={2} value={v.follow_text} maxLength={640} placeholder={`Follow @${username || 'you'} first, then tap the button below 👇`} onChange={(e) => set('follow_text', e.target.value)} /></label> : null}
+            <Toggle on={v.ask_email} set={(on) => set('ask_email', on)} title="Ask for their email" hint="Each person is asked once" icon={<Icon name="mail" size={20} />} tint="#b4521f" />
+            {v.ask_email ? <label className="lab pad">What to say<textarea className="inp" rows={2} value={v.email_text} maxLength={640} placeholder="Last step: what’s your email? Type it here and I’ll send the link right away." onChange={(e) => set('email_text', e.target.value)} /></label> : null}
+          </>
+        )}
+        <Toggle on={Boolean(v.ends_at)} set={(on) => set('ends_at', on ? inAWeek() : '')} title="Stop on a date" hint="Good for offers" icon={<Icon name="clock" size={20} />} tint="#9a3a78" />
+        {v.ends_at ? (
+          <div className="pad">
+            <label className="lab">Stops on<input className="inp" type="datetime-local" value={toLocal(v.ends_at)} onChange={(e) => { if (e.target.value) set('ends_at', new Date(e.target.value).toISOString()) }} /></label>
+            <label className="lab">After that they get<textarea className="inp" rows={2} value={v.ended_text} maxLength={1000} placeholder="Nothing. Write something here to tell them it’s over." onChange={(e) => set('ended_text', e.target.value)} /></label>
+          </div>
+        ) : null}
+        {v.on_comment ? <Toggle on={v.once_a_day} set={(on) => set('once_a_day', on)} title="One DM a day" hint="Even if they comment again" icon={<Icon name="home" size={20} />} tint="#0f8058" /> : null}
+        <Toggle on={v.track_clicks} set={(on) => set('track_clicks', on)} title="Count who opens the link" hint="They see a short link from your site" icon={<Icon name="analytics" size={20} />} tint="#3a6ea5" />
+        {v.choices.length < 2 ? <Toggle on={!v.direct} set={(on) => { if (on && !v.choices[0].title) set('choices', [{ ...v.choices[0], title: 'Send it to me' }]); set('direct', !on) }} title="Ask with a button first" hint={v.direct ? 'Off: the link is in the first message' : 'Off sends the link straight away'} icon={<Icon name="choose" size={20} />} tint="#6b5bd2" /> : null}
+        {v.on_dm ? <Toggle on={v.dm_exact} set={(on) => set('dm_exact', on)} title="In DMs, only the word alone" hint={`“Hi, I saw your ${word} reel” is left for you`} icon={<Icon name="pencil" size={20} />} tint="#7a6a2a" /> : null}
+      </div>
+      {v.on_comment ? <label className="lab">Your reply under the comment<textarea className="inp" rows={3} value={v.public_reply} placeholder="No reply" onChange={(e) => set('public_reply', e.target.value)} /><small className="hint">One per line. A different one is used each time.</small></label> : null}
+    </Sheet>
+  )
+}
+
+function TestSheet({ tester, setTester, word, v, onClose, run }: { tester: string; setTester: (t: string) => void; word: string; v: Draft; onClose: () => void; run: () => void }) {
   const [name, setName] = useState(tester), [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const go = async () => {
     setBusy(true)
@@ -223,7 +312,7 @@ function TestSheet({ tester, setTester, keyword, v, onClose, run }: { tester: st
   return (
     <Sheet title="Try it yourself first" onClose={onClose} foot={<button type="button" className="btn" disabled={busy} onClick={go}>{busy ? 'One moment…' : 'Start the test'}</button>}>
       <label className="lab">Your second Instagram account<input className="inp" value={name} placeholder="@my.second.account" autoCapitalize="none" autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>
-      <p className="hint">Only this account gets an answer, as often as you like. {v.on_comment ? `Comment “${keyword || 'your keyword'}” with it.` : `Send “${keyword || 'your keyword'}” with it.`} Your own account doesn’t work: Instagram can’t DM you from yourself. Tests don’t count in your results.</p>
+      <p className="hint">Then {v.on_comment ? `comment “${word}”` : `send “${word}”`} from that account. Only it gets the DM. Your main account can’t DM itself, so you need a second one.</p>
       {error ? <p className="note bad" role="alert">{error}</p> : null}
     </Sheet>
   )
@@ -235,7 +324,7 @@ function Clash({ keyword, other, pick }: { keyword: string; other: string; pick:
   return (
     <Sheet title={`“${keyword}” is taken`} onClose={() => setGone(true)} foot={<><button type="button" className="btn quiet" onClick={() => pick('other')}>The other one</button><button type="button" className="btn" onClick={() => pick('this')}>This one</button></>}>
       <p>Your automation “{other}” answers it too, but a comment can only get one DM. Who should answer?</p>
-      <p className="hint">Or close this and use a different keyword.</p>
+      <p className="hint">Or close this and use a different word.</p>
     </Sheet>
   )
 }

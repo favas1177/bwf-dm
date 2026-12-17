@@ -13,7 +13,7 @@ Free, self-hosted comment-to-DM tool by @buildwithfavas. One Next.js app on Verc
 | Numbers and charts | `lib/report.ts` (maths, tested), `dm_report()` in `supabase/setup.sql`, `components/Columns.tsx` (plain HTML, no script) |
 | First login on a fresh site | `lib/claim.ts`, `app/welcome/` |
 | Database | `supabase/setup.sql`, run by `scripts/migrate.mjs` before every build. Must stay safe to run again. |
-| The editor | `components/Editor.tsx`: the chat is the form. It works on a `Draft` (`lib/draft.ts`); `app/actions.ts` checks and saves it |
+| The editor | `components/Editor.tsx`: one question per screen (`STEPS`), then `check`, the whole automation in plain words. Keep it easy enough for a child: one thing at a time, everything optional under "More options". It works on a `Draft` (`lib/draft.ts`); `app/actions.ts` checks and saves it |
 | Choice buttons, typed answers, end dates | `lib/ig/choices.ts`, then `deliver()` in `lib/ig/handlers.ts` |
 | Two automations with the same word | `lib/ig/clash.ts` |
 | Recipes (sharing an automation) | `lib/recipe.ts`. A pasted recipe is untrusted: `fromRecipe` checks every field. Links never go in. |

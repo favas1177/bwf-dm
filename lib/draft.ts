@@ -9,6 +9,9 @@ export type Draft = {
   on_comment: boolean; on_story: boolean; on_dm: boolean; ends_at: string; ended_text: string
 }
 
+// People copy "mysite.com" without the https:// in front. That's fine.
+export const withHttps = (url: string) => (/^[^\s:/]+\.[^\s]+$/.test(url.trim()) ? `https://${url.trim()}` : url.trim())
+
 export const START = ['choose', 'link', 'email', 'follow'] as const
 export type Start = (typeof START)[number]
 
@@ -45,8 +48,8 @@ export function fromRecipeDraft(r: Recipe): Draft {
 }
 
 export function toForm(d: Draft, id: number | undefined, go: 'live' | 'test' | 'save', wins = ''): FormData {
-  const f = new FormData()
-  for (const [k, v] of Object.entries({ ...d, choices: JSON.stringify(d.direct ? d.choices.slice(0, 1) : d.choices), id: id ?? '', go, wins })) {
+  const f = new FormData(), choices = (d.direct ? d.choices.slice(0, 1) : d.choices).map((c) => ({ ...c, url: withHttps(c.url) }))
+  for (const [k, v] of Object.entries({ ...d, choices: JSON.stringify(choices), id: id ?? '', go, wins })) {
     if (typeof v === 'boolean') { if (v) f.set(k, 'on') } else f.set(k, String(v))
   }
   return f
