@@ -8,7 +8,7 @@ type Query = Record<string, string | string[] | undefined>
 export function readFilter(q: Query): Filter {
   const one = (k: string) => (typeof q[k] === 'string' ? (q[k] as string).slice(0, 80) : '')
   const kind = KINDS.find((k) => k === one('kind')) ?? 'email'
-  return { kind, label: kind === 'other' ? one('label') : '', rule: /^\d{1,12}$/.test(one('rule')) ? Number(one('rule')) : 0, reel: /^\d{1,32}$/.test(one('reel')) ? one('reel') : '', days: [7, 30, 90].find((d) => String(d) === one('days')) ?? 0 }
+  return { kind, label: kind === 'other' ? one('label') : '', rule: /^\d{1,12}$/.test(one('rule')) ? Number(one('rule')) : 0, reel: /^[\d_]{1,50}$/.test(one('reel')) ? one('reel') : '', days: [7, 30, 90].find((d) => String(d) === one('days')) ?? 0 }
 }
 
 export function toQuery(f: Filter, change: Partial<Filter> = {}): string {

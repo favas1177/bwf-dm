@@ -4,6 +4,8 @@ export type Choice = { title: string; text: string; url: string; words: string }
 // Something people give before they get the link. label: what "other" is, like City. text: the question, empty for the usual one.
 export type Ask = { kind: 'email' | 'phone' | 'other'; label: string; text: string }
 
+export type Network = 'instagram' | 'facebook'
+
 export type Rule = {
   id: number
   keyword: string
@@ -29,6 +31,8 @@ export type Rule = {
   choices: Choice[] // two or three buttons, each with its own link. Empty: the single button above
   ends_at: string | null
   ended_text: string | null // what people get after the end date. Empty: nothing
+  on_instagram: boolean
+  on_facebook: boolean // on the connected Facebook Page too
   testing: boolean // while not active: only the owner's test account gets an answer
   created_at: string
   updated_at: string
@@ -40,7 +44,8 @@ export type Post = {
   caption_preview: string | null
   link: string | null
   thumbnail_url: string | null
-  media_type: string | null
+  media_type: string | null // FACEBOOK: it's only on the Page
+  fb_ids?: string[] | null // the same reel's numbers on Facebook
   posted_at: string | null
 }
 
@@ -56,9 +61,10 @@ export type LogRow = {
   keyword: string | null
   rule_id: number | null
   detail: string | null
+  network?: Network | null // empty: Instagram
 }
 
-export type Answer = { id: number; kind: Ask['kind']; label: string; value: string; username: string | null; keyword: string | null; rule_id: number | null; media_id: string | null; created_at: string }
+export type Answer = { id: number; kind: Ask['kind']; label: string; value: string; username: string | null; keyword: string | null; rule_id: number | null; media_id: string | null; created_at: string; network?: Network | null }
 
 // One line of dm_stats(): how often something happened, per rule and post.
 export type Stat = { event: LogRow['event']; rule_id: number | null; media_id: string | null; total: number }

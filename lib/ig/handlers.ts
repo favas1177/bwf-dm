@@ -3,7 +3,7 @@ import type { Ask, Rule } from '@/lib/types'
 import { askKey, askName, asksOf, defaultQuestion, readAnswer } from './ask'
 import { choicesOf, forChoice, hasEnded, listening, whichChoice } from './choices'
 import { isBusy } from './explain'
-import type { Graph, GraphResult, IgAccount } from './graph'
+import type { Chat, GraphResult, IgAccount } from './graph'
 import { matchRule, whichKeyword } from './match'
 import type { CommentEvent, MessageEvent, PostbackEvent } from './normalize'
 
@@ -29,7 +29,7 @@ export type Db = {
   askedLately(igUserId: string): Promise<number | null> // the rule whose DM they got today, if they haven't chosen yet
   createLink(l: { code: string; url: string; rule_id: number; ig_user_id?: string; choice?: string }): Promise<void>
 }
-export type Deps = { graph: Graph; db: Db; account: IgAccount; origin: string; tester?: string } // tester: the owner's second account
+export type Deps = { graph: Chat; db: Db; account: IgAccount; origin: string; tester?: string } // tester: the owner's second account
 
 const linkMessage = (intro: string | null, url: string | null) => ({ text: [intro, url].filter(Boolean).join('\n\n') })
 const payloadFor = (ruleId: number, choice?: number) => `DELIVER:${ruleId}${choice === undefined ? '' : `:${choice}`}`
@@ -96,6 +96,9 @@ export async function deliverComment(e: CommentEvent, rule: Rule, deps: Deps): P
     await db.log({ ...who, ...failed(dm) })
     return busy ? 'limited' : 'failed'
   }
+  // Facebook often hides who commented, but Meta says who got the DM. That's the number their answers come from.
+  const got = (dm.data as { recipient_id?: string } | null)?.recipient_id
+  if (got) who.ig_user_id = String(got)
   await record(rule, { event: hasEnded(rule) ? 'ended' : 'comment_dm', status: 'sent', ...who }, deps)
 
   const text = pickReply(rule.public_reply)
@@ -114,7 +117,7 @@ export async function handleComment(e: CommentEvent, deps: Deps): Promise<Outcom
 }
 
 // Only for the activity log, so a failure doesn't matter.
-async function nameOf(graph: Graph, igsid: string) {
+async function nameOf(graph: Chat, igsid: string) {
   const p = await graph.profile(igsid)
   return p.ok ? p.data.username : undefined
 }

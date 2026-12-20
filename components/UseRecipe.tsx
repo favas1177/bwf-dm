@@ -8,9 +8,9 @@ import { Editor, type EditorProps } from './Editor'
 import { Glow } from './Glow'
 import { Icon } from './Icon'
 
-export function UseRecipe(shared: Pick<EditorProps, 'posts' | 'username' | 'tester'>) {
+export function UseRecipe(shared: Pick<EditorProps, 'posts' | 'username' | 'tester' | 'facebook'>) {
   const [code, setCode] = useState(''), [wrong, setWrong] = useState(false), [recipe, setRecipe] = useState<Recipe | null>(null)
-  if (recipe) return <Editor {...shared} start={fromRecipeDraft(recipe)} from={recipe.by || 'someone'} />
+  if (recipe) return <Editor {...shared} start={{ ...fromRecipeDraft(recipe), on_facebook: shared.facebook }} from={recipe.by || 'someone'} />
   return (
     <form className="begin focus" onSubmit={(e) => { e.preventDefault(); const r = fromRecipe(code); setRecipe(r); setWrong(!r) }}>
       <Glow />

@@ -22,10 +22,10 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
       if (!first?.length) return
       const [{ data: rule }, { data: seen }] = await Promise.all([
         db.from('ig_rules').select('*').eq('id', link.rule_id).maybeSingle(),
-        db.from('ig_dm_log').select('username').eq('ig_user_id', link.ig_user_id ?? '').not('username', 'is', null).order('created_at', { ascending: false }).limit(1),
+        db.from('ig_dm_log').select('*').eq('ig_user_id', link.ig_user_id ?? '').not('username', 'is', null).order('created_at', { ascending: false }).limit(1),
       ])
       if (rule?.testing && !rule.active) return // the owner trying it out
-      await db.from('ig_dm_log').insert({ event: 'link_click', status: 'opened', ...(link.choice ? { detail: link.choice } : {}), ig_user_id: link.ig_user_id, username: seen?.[0]?.username, rule_id: link.rule_id, keyword: rule && whichKeyword('', rule.keyword), media_id: rule?.media_id })
+      await db.from('ig_dm_log').insert({ event: 'link_click', status: 'opened', ...(link.choice ? { detail: link.choice } : {}), ig_user_id: link.ig_user_id, username: seen?.[0]?.username, ...(seen?.[0]?.network ? { network: seen[0].network } : {}), rule_id: link.rule_id, keyword: rule && whichKeyword('', rule.keyword), media_id: rule?.media_id })
     })
   }
   return new Response(null, { status: 302, headers: { Location: link.url, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' } })

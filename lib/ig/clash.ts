@@ -1,12 +1,13 @@
 import type { Rule } from '@/lib/types'
 import { keywordsOf } from './match'
 
-export type Listener = Pick<Rule, 'keyword' | 'media_id' | 'on_comment' | 'on_story' | 'on_dm' | 'priority'>
+export type Listener = Pick<Rule, 'keyword' | 'media_id' | 'on_comment' | 'on_story' | 'on_dm' | 'priority'> & Partial<Pick<Rule, 'on_instagram' | 'on_facebook'>>
 
 // The word both would answer, or null. Different priorities mean the owner already chose who goes first, and one made
 // for a single post always beats one for any post.
 export function clash(a: Listener, b: Listener): string | null {
   if (a.priority !== b.priority) return null
+  if (!(a.on_instagram !== false && b.on_instagram !== false) && !(a.on_facebook && b.on_facebook)) return null // different apps never meet
   const comments = a.on_comment !== false && b.on_comment !== false && (a.media_id || null) === (b.media_id || null)
   if (!comments && !(a.on_story && b.on_story) && !(a.on_dm && b.on_dm)) return null
   const theirs = new Set(keywordsOf(b.keyword))

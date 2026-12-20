@@ -5,6 +5,7 @@ import { refreshPosts } from '@/app/actions'
 import { Glow } from '@/components/Glow'
 import { Icon } from '@/components/Icon'
 import { Thumb } from '@/components/Thumb'
+import { FACEBOOK } from '@/lib/fb/pair'
 import { titleOf } from '@/lib/ig/match'
 import { keepPostsFresh } from '@/lib/posts'
 import { getReport } from '@/lib/stats'
@@ -24,7 +25,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   const asked = (await searchParams).view
   const view = VIEWS.some((v) => v.key === asked) ? asked : 'newest'
   const supabase = await supabaseServer(), zone = zoneOf(await headers())
-  const read = () => supabase.from('ig_posts').select('media_id, caption_preview, link, thumbnail_url, posted_at').order('posted_at', { ascending: false }).limit(60)
+  const read = () => supabase.from('ig_posts').select('media_id, caption_preview, link, thumbnail_url, posted_at, media_type').order('posted_at', { ascending: false }).limit(60)
   const [first, { data: ruleRows }, report] = await Promise.all([
     read(),
     supabase.from('ig_rules').select('id, keyword, media_id, on_comment').eq('active', true),
@@ -77,7 +78,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
                     {sent ? <span className="sent">{sent.toLocaleString('en-IN')}</span> : null}
                   </Link>
                   <p className="text">{p.caption_preview}</p>
-                  <p className="hint">{p.posted_at ? new Date(p.posted_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: zone }) : ''}{p.link ? <a href={p.link} target="_blank" rel="noreferrer">Instagram</a> : null}</p>
+                  <p className="hint">{p.posted_at ? new Date(p.posted_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', timeZone: zone }) : ''}{p.link ? <a href={p.link} target="_blank" rel="noreferrer">{p.media_type === FACEBOOK ? 'Facebook' : 'Instagram'}</a> : p.media_type === FACEBOOK ? <span>Facebook</span> : null}</p>
                 </article>
               ))}
             </div>

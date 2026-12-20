@@ -1,28 +1,31 @@
 import 'server-only'
 import type { Admin } from '@/lib/supabase/admin'
-import type { Ask, Rule } from '@/lib/types'
+import type { Ask, Network, Rule } from '@/lib/types'
 import { askKey } from './ask'
-import type { Db } from './handlers'
+import type { Db, LogEntry } from './handlers'
 import { inOrder } from './match'
+import { onFacebook, onInstagram, withoutFollow } from './network'
 
 // A site deployed before its database was updated: emails keep going where they always went.
 const noTable = (error: { code?: string } | null) => error?.code === 'PGRST205' || error?.code === '42P01'
 const check = (error: { message: string } | null) => { if (error) throw new Error(error.message) }
 
-export const supabaseDb = (db: Admin): Db => ({
+// The two networks share every table. `network` decides which automations are seen, and marks what is written.
+export const supabaseDb = (db: Admin, network: Network = 'instagram'): Db => ({
   async getActiveRules() {
     const { data, error } = await db.from('ig_rules').select('*').eq('active', true)
     check(error)
-    return inOrder((data ?? []) as Rule[])
+    return inOrder(((data ?? []) as Rule[]).flatMap((r) => (network === 'facebook' ? onFacebook(r) : onInstagram(r)) ?? []))
   },
   async getTestRules() {
+    if (network === 'facebook') return [] // Facebook hides who commented, so a test account can't be told apart
     const { data, error } = await db.from('ig_rules').select('*').eq('testing', true).eq('active', false)
-    return error ? [] : inOrder(data as Rule[]) // a database from before this column: nothing to test
+    return error ? [] : inOrder((data as Rule[]).flatMap((r) => onInstagram(r) ?? [])) // a database from before this column: nothing to test
   },
   async getRule(id) {
     const { data, error } = await db.from('ig_rules').select('*').eq('id', id).maybeSingle()
     check(error)
-    return data as Rule | null
+    return data && network === 'facebook' ? withoutFollow(data as Rule) : (data as Rule | null)
   },
   async claim(event_id) {
     const { error } = await db.from('processed_events').insert({ event_id })
@@ -38,7 +41,7 @@ export const supabaseDb = (db: Admin): Db => ({
     check((await db.from('processed_events').delete().eq('event_id', event_id)).error)
   },
   async log(row) {
-    const { error } = await db.from('ig_dm_log').insert(row)
+    const { error } = await db.from('ig_dm_log').insert({ ...row, ...(network === 'facebook' ? { network } : {}) } as LogEntry)
     check(error)
   },
   async answered(ig_user_id) {
@@ -51,7 +54,7 @@ export const supabaseDb = (db: Admin): Db => ({
   async saveAnswer(a) {
     // For an automation on any reel, the reel is the one they commented on.
     const last = a.media_id ? null : await db.from('ig_dm_log').select('media_id').eq('ig_user_id', a.ig_user_id).eq('rule_id', a.rule_id).not('media_id', 'is', null).order('created_at', { ascending: false }).limit(1)
-    const { error } = await db.from('answers').upsert({ ...a, media_id: a.media_id ?? last?.data?.[0]?.media_id ?? null, created_at: new Date().toISOString() }, { onConflict: 'ig_user_id,kind,label' })
+    const { error } = await db.from('answers').upsert({ ...a, ...(network === 'facebook' ? { network } : {}), media_id: a.media_id ?? last?.data?.[0]?.media_id ?? null, created_at: new Date().toISOString() }, { onConflict: 'ig_user_id,kind,label' })
     if (!noTable(error)) return check(error)
     check((await db.from('contacts').upsert({ ig_user_id: a.ig_user_id, username: a.username, email: a.value, keyword: a.keyword, rule_id: a.rule_id }, { onConflict: 'ig_user_id' })).error)
   },

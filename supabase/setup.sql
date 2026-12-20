@@ -42,6 +42,9 @@ alter table public.ig_rules add column if not exists ended_text   text;
 alter table public.ig_rules add column if not exists collect      jsonb not null default '[]';
 -- Not live yet, but answers the owner's test account
 alter table public.ig_rules add column if not exists testing      boolean not null default false;
+-- Which apps it works on. Facebook needs a connected Page
+alter table public.ig_rules add column if not exists on_instagram boolean not null default true;
+alter table public.ig_rules add column if not exists on_facebook  boolean not null default false;
 
 -- ─────────────────────────────────────────────
 -- Posts: your newest posts, copied from Instagram
@@ -56,6 +59,8 @@ create table if not exists public.ig_posts (
   posted_at       timestamptz,
   synced_at       timestamptz not null default now()
 );
+-- The same reel has other numbers on Facebook: its post and its video
+alter table public.ig_posts add column if not exists fb_ids text[];
 
 -- ─────────────────────────────────────────────
 -- Log: every DM, button tap, follow-gate prompt and failure
@@ -73,6 +78,8 @@ create table if not exists public.ig_dm_log (
   rule_id     bigint,
   detail      text
 );
+-- Empty means Instagram. ig_user_id and username then hold the Instagram ones, otherwise the Messenger ID and the name
+alter table public.ig_dm_log add column if not exists network text;
 create index if not exists ig_dm_log_created_idx on public.ig_dm_log (created_at desc);
 create index if not exists ig_dm_log_rule_idx    on public.ig_dm_log (rule_id);
 create index if not exists ig_dm_log_comment_idx on public.ig_dm_log (comment_id);
@@ -126,6 +133,7 @@ create table if not exists public.answers (
   created_at timestamptz not null default now(),
   unique (ig_user_id, kind, label)
 );
+alter table public.answers add column if not exists network text;
 create index if not exists answers_kind_idx on public.answers (kind, created_at desc);
 -- Emails used to live in "contacts". They move over, so none is left behind or shown twice.
 with moved as (delete from public.contacts returning *)

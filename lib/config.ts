@@ -3,12 +3,14 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:cr
 import { getState, setState, supabaseAdmin, type Admin } from '@/lib/supabase/admin'
 import { secretKey } from '@/lib/supabase/keys'
 
-// What the owner types on the Setup page. Kept encrypted in the database, so changing a value needs no redeploy.
+// What the owner types on the Setup pages. Kept encrypted in the database, so changing a value needs no redeploy.
 const ENV = {
   igToken: 'IG_ACCESS_TOKEN',
   appSecret: 'META_APP_SECRET',
   verifyToken: 'META_VERIFY_TOKEN',
   igAccountId: 'IG_ACCOUNT_ID',
+  fbToken: 'FB_PAGE_TOKEN',
+  fbPageId: 'FB_PAGE_ID',
   ownerName: 'OWNER_NAME',
   contactEmail: 'CONTACT_EMAIL',
   alertTopic: 'ALERT_TOPIC',
@@ -53,3 +55,4 @@ export async function saveConfig(values: Partial<Config>) {
 }
 
 export const isConnected = (c: Config) => Boolean(c.igToken && c.appSecret && c.igAccountId)
+export const isPageConnected = (c: Config) => Boolean(c.fbToken && c.appSecret && c.fbPageId)

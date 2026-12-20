@@ -6,6 +6,7 @@ import { Filters } from '@/components/Filters'
 import { Glow } from '@/components/Glow'
 import { Thumb } from '@/components/Thumb'
 import { titleOf } from '@/lib/ig/match'
+import { personOf } from '@/lib/ig/network'
 import { narrow, readFilter, toQuery } from '@/lib/people'
 import { supabaseServer } from '@/lib/supabase/server'
 import { timeAgo, type Answer, type Post, type Rule } from '@/lib/types'
@@ -14,6 +15,11 @@ export const metadata: Metadata = { title: 'People' }
 
 const TABS = [{ kind: 'email', label: 'Emails', one: 'email', many: 'emails' }, { kind: 'phone', label: 'Phone numbers', one: 'phone number', many: 'phone numbers' }, { kind: 'other', label: 'Other', one: 'answer', many: 'answers' }] as const
 const SHOWN = 200
+
+function Person({ of }: { of: Answer }) {
+  const { name, link } = personOf(of)
+  return link ? <a href={link} target="_blank" rel="noreferrer">{name}</a> : <>{name}{of.network === 'facebook' && of.username ? ' on Facebook' : ''}</>
+}
 
 export default async function PeoplePage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const f = readFilter(await searchParams), supabase = await supabaseServer()
@@ -48,7 +54,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
                     <Thumb post={a.media_id ? posts.get(a.media_id) : null} />
                     <div>
                       {a.kind === 'phone' ? <a href={`tel:${a.value}`}><b>{a.value}</b></a> : a.kind === 'email' ? <a href={`mailto:${a.value}`}><b>{a.value}</b></a> : <b>{a.value}</b>}
-                      <small>{a.kind === 'other' && !f.label ? `${a.label}. ` : ''}{a.username ? <a href={`https://www.instagram.com/${encodeURIComponent(a.username)}/`} target="_blank" rel="noreferrer">@{a.username}</a> : 'Someone'}{a.keyword ? ` from “${a.keyword}”` : ''}, {timeAgo(a.created_at)}</small>
+                      <small>{a.kind === 'other' && !f.label ? `${a.label}. ` : ''}<Person of={a} />{a.keyword ? ` from “${a.keyword}”` : ''}, {timeAgo(a.created_at)}</small>
                     </div>
                     <DeleteAnswer id={a.id} value={a.value} action={deleteAnswer} />
                   </li>

@@ -1,8 +1,10 @@
 import 'server-only'
 import { after } from 'next/server'
-import { getConfig } from '@/lib/config'
+import { getConfig, isPageConnected, type Config } from '@/lib/config'
+import { createPage, tail } from '@/lib/fb/page'
+import { FACEBOOK, pairPosts, type Known, type PagePost } from '@/lib/fb/pair'
 import { createGraph, type IgMedia } from '@/lib/ig/graph'
-import { getState, setState, supabaseAdmin } from '@/lib/supabase/admin'
+import { getState, setState, supabaseAdmin, type Admin } from '@/lib/supabase/admin'
 import { secretKey } from '@/lib/supabase/keys'
 
 const DAY = 864e5
@@ -34,7 +36,7 @@ export async function syncPostsIfStale(maxAgeMinutes = 10): Promise<{ synced: nu
     const db = supabaseAdmin()
     if (!isStale(await getState<string>(db, 'posts_synced_at'), maxAgeMinutes)) return { skipped: 'fresh' }
 
-    const { igToken, igAccountId } = await getConfig(db)
+    const config = await getConfig(db), { igToken, igAccountId } = config
     if (!igToken || !igAccountId) return { skipped: 'not set up' }
     const graph = createGraph(igToken, igAccountId)
     const media = await graph.listMedia(50)
@@ -50,12 +52,34 @@ export async function syncPostsIfStale(maxAgeMinutes = 10): Promise<{ synced: nu
       const { error } = await db.from('ig_posts').upsert(posts.map(toPostRow))
       if (error) return { skipped: error.message }
     }
+    if (isPageConnected(config)) await syncPage(db, config).catch((e) => console.error('Facebook posts:', e instanceof Error ? e.message : e))
     await setState(db, 'posts_synced_at', new Date().toISOString())
     return { synced: posts.length }
   } catch (e) {
     return { skipped: e instanceof Error ? e.message : 'failed' }
   }
 }
+
+// Ties each reel to its copy on the Page. Posts that are only on Facebook get a row of their own.
+async function syncPage(db: Admin, config: Config) {
+  const page = await createPage(config.fbToken, config.fbPageId).listPosts()
+  if (!page.ok) return
+  const [{ data: rows, error }, { data: rules }] = await Promise.all([
+    db.from('ig_posts').select('media_id, caption, posted_at, fb_ids, media_type').order('posted_at', { ascending: false }).limit(1000),
+    db.from('ig_rules').select('media_id').not('media_id', 'is', null),
+  ])
+  if (error) throw new Error(error.message)
+  const { pairs, alone } = pairPosts(rows as Known[], page.data, new Set((rules ?? []).map((r) => r.media_id as string)))
+  for (let i = 0; i < pairs.length; i += 10) await Promise.all(pairs.slice(i, i + 10).map((p) => db.from('ig_posts').update({ fb_ids: p.fb_ids }).eq('media_id', p.media_id)))
+  const had = pairs.map((p) => p.was)
+  if (had.length) await db.from('ig_posts').delete().eq('media_type', FACEBOOK).in('media_id', had) // it stood alone until its reel turned up
+  if (alone.length) await db.from('ig_posts').upsert(alone.map(toPageRow))
+}
+
+const toPageRow = (p: PagePost) => ({
+  ...toPostRow({ id: p.id, caption: p.text, permalink: p.link ?? undefined, media_product_type: FACEBOOK, thumbnail_url: p.picture ?? undefined, timestamp: p.at || undefined }),
+  fb_ids: p.ids.length ? p.ids : [tail(p.id)],
+})
 
 // Keeps the promise on the privacy page: activity is deleted after 12 months. Runs with the daily check.
 export async function pruneOld() {

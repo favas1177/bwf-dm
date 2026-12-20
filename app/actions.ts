@@ -58,6 +58,11 @@ export async function saveRule(_prev: SaveState, form: FormData): Promise<SaveSt
   const collect = direct ? [] : readAsks(form.get('collect')), email = collect.find((a) => a.kind === 'email')
   const where = { on_comment: form.get('on_comment') === 'on', on_dm: form.get('on_dm') === 'on', on_story: form.get('on_story') === 'on' }
 
+  const apps = { on_instagram: form.get('on_instagram') === 'on', on_facebook: form.get('on_facebook') === 'on' }
+
+  if (!apps.on_instagram && !apps.on_facebook) return { error: 'Choose Instagram, Facebook or both.' }
+  if (!apps.on_instagram && !where.on_comment && !where.on_dm) return { error: 'Story replies only work on Instagram. Choose comments or DMs too.' }
+  if (!apps.on_instagram && go === 'test') return { error: 'Testing works on Instagram only. Go live, then ask a friend to comment.' }
   if (!where.on_comment && !where.on_dm && !where.on_story) return { error: 'Choose at least one place where the keyword works.' }
   if (!keyword) return { error: 'Add a keyword people will write.' }
   if (keywordsOf(keyword).length > 20) return { error: 'Keep it to 20 keywords or fewer.' }
@@ -78,7 +83,7 @@ export async function saveRule(_prev: SaveState, form: FormData): Promise<SaveSt
   const before = (others as Rule[] | null)?.find((r) => r.id === id)
   const active = go === 'live' || (go !== 'test' && before?.active === true)
   const row = {
-    keyword, ...where,
+    keyword, ...where, ...apps,
     media_id: where.on_comment ? text(form.get('media_id')) : null,
     public_reply: text(form.get('public_reply')),
     dm_text,
@@ -124,8 +129,8 @@ export async function saveRule(_prev: SaveState, form: FormData): Promise<SaveSt
   while (error?.code === 'PGRST204') {
     const column = error.message.match(/'(\w+)' column/)?.[1] as keyof typeof row | undefined
     if (!column || !(column in values)) break
-    const used = column === 'collect' ? collect.some((a) => a.kind !== 'email') : Array.isArray(values[column]) ? (values[column] as unknown[]).length > 0 : Boolean(values[column])
-    if (used && ['choices', 'collect', 'ends_at', 'testing'].includes(column)) return { error: 'Your database needs a small update first. Run supabase/setup.sql again in the Supabase SQL editor, then save.' }
+    const used = column === 'on_instagram' ? !apps.on_instagram : column === 'collect' ? collect.some((a) => a.kind !== 'email') : Array.isArray(values[column]) ? (values[column] as unknown[]).length > 0 : Boolean(values[column])
+    if (used && ['choices', 'collect', 'ends_at', 'testing', 'on_instagram', 'on_facebook'].includes(column)) return { error: 'Your database needs a small update first. Run supabase/setup.sql again in the Supabase SQL editor, then save.' }
     if (used) note = 'Saved, except for the newest options. Run supabase/setup.sql again in the Supabase SQL editor, then save once more.'
     delete values[column]
     ;({ data, error } = await store())
@@ -159,6 +164,7 @@ export async function setStatus(id: number, to: Status): Promise<string | undefi
     const rival = rules.find((r) => r.id !== id && r.active && !hasEnded(r) && clash(rule, r))
     if (rival && !rule.active) return `“${clash(rule, rival)}” is also used by “${titleOf(rival.keyword)}”. Open this one and tap Go live to choose who answers.`
   }
+  if (to === 'test' && rule.on_instagram === false) return 'Testing works on Instagram only, and this one is on Facebook.'
   if (to === 'test' && !(secretKey() && (await isOwner()) === true && (await getState<string>(supabaseAdmin(), 'tester')))) return 'Open it and tap Test it first, to say which account you test with.'
   const { error } = await supabase.from('ig_rules').update({ active: to === 'live', testing: to === 'test' }).eq('id', id)
   if (error?.code === 'PGRST204' && to !== 'test') await supabase.from('ig_rules').update({ active: to === 'live' }).eq('id', id)

@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { cookieOptions, publicKey, supabaseUrl } from '@/lib/supabase/keys'
 
 // Refreshes the login session on every request and sends logged-out visitors to /login.
-const OPEN = ['/manifest.webmanifest', '/icons/192.png', '/icons/512.png', '/icons/maskable.png', '/icons/apple.png', '/api/webhook', '/api/daily', '/privacy', '/data-deletion'] // no login: phones, Meta, Vercel and the public use these
+const OPEN = ['/manifest.webmanifest', '/icons/192.png', '/icons/512.png', '/icons/maskable.png', '/icons/apple.png', '/api/webhook', '/api/webhook/facebook', '/api/daily', '/privacy', '/data-deletion'] // no login: phones, Meta, Vercel and the public use these
 
 export async function proxy(request: NextRequest) {
   if (OPEN.includes(request.nextUrl.pathname) || request.nextUrl.pathname.startsWith('/go/')) return NextResponse.next()

@@ -1,31 +1,19 @@
+import { createCall, type GraphResult } from './call'
+
 // Thin client for the Instagram parts of Meta's Graph API. Calls never throw: check `ok`.
-const BASE = 'https://graph.facebook.com/v27.0'
+export type { GraphResult }
 const MEDIA = 'id,caption,permalink,timestamp,media_product_type,media_type,thumbnail_url,media_url'
 const FIELDS = 'comments,messages,messaging_postbacks'
 
-export type GraphResult<T = unknown> = { ok: true; data: T } | { ok: false; code?: number; message: string }
 export type IgMedia = { id: string; caption?: string; permalink?: string; timestamp?: string; media_product_type?: string; media_type?: string; thumbnail_url?: string; media_url?: string }
 export type IgComment = { id: string; text?: string; timestamp?: string; username?: string; from?: { id?: string; username?: string } }
 export type IgAccount = { id: string; username: string }
 export type Graph = ReturnType<typeof createGraph>
+// What a conversation needs. A Facebook Page answers the same calls: lib/fb/page.ts.
+export type Chat = Pick<Graph, 'privateReply' | 'sendDm' | 'publicReply' | 'profile'>
 
-export function createGraph(token: string, accountId: string, fetchImpl: typeof fetch = fetch) {
-  async function call<T>(path: string, body?: object): Promise<GraphResult<T>> {
-    try {
-      const res = await fetchImpl(`${BASE}/${path}`, {
-        method: body ? 'POST' : 'GET',
-        headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-        body: body ? JSON.stringify(body) : undefined,
-        signal: AbortSignal.timeout(10_000),
-        cache: 'no-store',
-      })
-      const json = await res.json().catch(() => null)
-      if (res.ok && json && !json.error) return { ok: true, data: json as T }
-      return { ok: false, code: json?.error?.code, message: json?.error?.message ?? `Instagram answered with status ${res.status}` }
-    } catch (e) {
-      return { ok: false, message: e instanceof Error ? e.message : 'Could not reach Instagram' }
-    }
-  }
+export function createGraph(token: string, accountId: string, fetchImpl?: typeof fetch) {
+  const call = createCall(token, 'Instagram', fetchImpl)
   const id = encodeURIComponent
 
   return {

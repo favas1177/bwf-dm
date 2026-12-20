@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { Fragment, startTransition, useActionState, useEffect, useState } from 'react'
 import { saveRule, saveTester, type SaveState } from '@/app/actions'
 import { toForm, withHttps, type Draft } from '@/lib/draft'
+import { FACEBOOK } from '@/lib/fb/pair'
 import { askName, defaultQuestion, KINDS } from '@/lib/ig/ask'
 import { MAX_CHOICES } from '@/lib/ig/choices'
 import { keywordsOf, titleOf } from '@/lib/ig/match'
@@ -15,7 +16,7 @@ import { Status } from './Status'
 import { Thumb } from './Thumb'
 
 export type EditorProps = {
-  id?: number; start: Draft; active?: boolean; testing?: boolean; posts: Post[]; username: string; tester: string
+  id?: number; start: Draft; active?: boolean; testing?: boolean; posts: Post[]; username: string; tester: string; facebook: boolean // a Page is connected
   fresh?: boolean // a brand new one: offer recipes and copies on the first question
   tested?: boolean // just put in test mode, so say what that means
   from?: string // whose recipe this is
@@ -38,6 +39,8 @@ const inAWeek = () => { const d = new Date(Date.now() + 7 * 864e5); d.setHours(2
 // What still stops someone from moving on, in words that say what to do.
 function missing(step: Step, v: Draft): string {
   if (step === 'word' && !keywordsOf(v.keyword).length) return 'Type a word first.'
+  if (step === 'where' && !v.on_instagram && !v.on_facebook) return 'Choose Instagram, Facebook or both.'
+  if (step === 'where' && !v.on_instagram && !v.on_comment && !v.on_dm) return 'Choose comments or DMs.'
   if (step === 'where' && !v.on_comment && !v.on_story && !v.on_dm) return 'Choose at least one place.'
   if (step === 'say' && !v.dm_text.trim()) return 'Write a short message first.'
   if (step === 'pick') {
@@ -52,7 +55,7 @@ function missing(step: Step, v: Draft): string {
   return ''
 }
 
-export function Editor({ id, start, active = false, testing = false, fresh, tested = false, posts, username, tester: savedTester, from, list }: EditorProps) {
+export function Editor({ id, start, active = false, testing = false, fresh, tested = false, posts, username, tester: savedTester, facebook, from, list }: EditorProps) {
   const [state, action, pending] = useActionState<SaveState, FormData>(saveRule, NOTHING)
   const [v, setV] = useState(start)
   const [step, setStep] = useState<Step>(id ? 'check' : 'word')
@@ -114,7 +117,7 @@ export function Editor({ id, start, active = false, testing = false, fresh, test
         </header>
         {from && guided && at === 0 ? <p className="note">From @{from}’s recipe. You only need to check it and add your own links.</p> : null}
         <div className="q" key={step}>
-          {step === 'word' ? <Word {...{ v, set }} /> : step === 'where' ? <Where {...{ v, set, posts }} /> : step === 'say' ? <SayIt {...{ v, set, several }} /> : step === 'pick' ? <Pick {...{ v, set, several }} /> : <First {...{ v, set, username }} />}
+          {step === 'word' ? <Word {...{ v, set }} /> : step === 'where' ? <Where {...{ v, set, posts, facebook }} /> : step === 'say' ? <SayIt {...{ v, set, several }} /> : step === 'pick' ? <Pick {...{ v, set, several }} /> : <First {...{ v, set, username }} />}
         </div>
         {nudge ? <p className="note bad" role="alert">{nudge}</p> : null}
         <div className="go"><button className="btn">{!guided ? 'Done' : step === 'first' && !v.collect.length && !v.require_follow ? 'Skip' : 'Next'}</button></div>
@@ -123,7 +126,8 @@ export function Editor({ id, start, active = false, testing = false, fresh, test
     )
   }
 
-  const places = [v.on_comment && (post ? 'comments on your reel' : 'comments on any reel'), v.on_story && 'replies to your story', v.on_dm && 'sends you a DM'].filter(Boolean).join(', or ')
+  const places = [v.on_comment && (post ? 'comments on your reel' : 'comments on any reel'), v.on_story && 'replies to your story', v.on_dm && 'sends you a DM'].filter(Boolean)
+    .join(', or ') + (v.on_facebook ? (v.on_instagram ? ', on Instagram or Facebook' : ', on Facebook') : '')
   const gives = v.direct ? [] : [v.require_follow && 'a follow', ...v.collect.map((a) => (a.kind === 'other' ? a.label.trim().toLowerCase() || 'an answer' : `their ${askName(a)}`))].filter(Boolean) as string[]
   return (
     <div className="plan focus">
@@ -154,7 +158,7 @@ export function Editor({ id, start, active = false, testing = false, fresh, test
           <button type="button" className="card row more" onClick={() => setOpen('extras')}><span className="tile"><Icon name="plus" size={20} /></span><span className="row-text"><b>More options</b><small>{v.ends_at ? 'Stops on a date' : 'Stop on a date, your public reply. You can skip these.'}</small></span><Icon name="next" size={19} /></button>
           <div className="go">
             {active ? <button type="button" className="btn" disabled={pending || !changed} onClick={() => ready(() => save('save'))}>{pending ? 'Saving…' : changed ? 'Save' : 'Live and saved'}</button> : (
-              <><button type="button" className="btn quiet" disabled={pending} onClick={() => ready(() => setOpen('test'))}>Test it</button><button type="button" className="btn" disabled={pending} onClick={() => ready(() => save('live'))}>{pending ? 'Saving…' : 'Go live'}</button></>
+              <>{v.on_instagram ? <button type="button" className="btn quiet" disabled={pending} onClick={() => ready(() => setOpen('test'))}>Test it</button> : null}<button type="button" className="btn" disabled={pending} onClick={() => ready(() => save('live'))}>{pending ? 'Saving…' : 'Go live'}</button></>
             )}
           </div>
         </div>
@@ -192,11 +196,16 @@ function Word({ v, set }: Q) {
   )
 }
 
-function Where({ v, set, posts }: Q & { posts: Post[] }) {
-  const places = [['on_comment', 'Under my reels', 'In the comments'], ['on_story', 'On my stories', 'When they reply to one'], ['on_dm', 'In my DMs', 'When they message me']] as const
+function Where({ v, set, posts, facebook }: Q & { posts: Post[]; facebook: boolean }) {
+  const places = ([['on_comment', 'Under my reels', 'In the comments'], ['on_story', 'On my stories', v.on_facebook ? 'When they reply to one. Instagram only' : 'When they reply to one'], ['on_dm', 'In my DMs', 'When they message me']] as const).filter(([k]) => k !== 'on_story' || v.on_instagram)
+  const apps = [['on_instagram', 'Instagram', 'instagram'], ['on_facebook', 'Facebook', 'facebook']] as const, both = facebook || v.on_facebook
+  const reel = posts.find((p) => p.media_id === v.media_id), onlyPage = reel?.media_type === FACEBOOK
+  const gap = !v.on_comment || !reel ? '' : onlyPage && v.on_instagram ? 'This post is only on Facebook, so Instagram comments won’t find it.' : v.on_facebook && !reel.fb_ids?.length ? 'I can’t find this reel on your Facebook Page, so it only works on Instagram. Choose “Any reel” to cover both.' : ''
   return (
     <>
       <h1>Where will they type it?</h1>
+      {both ? <div className="apps" role="group" aria-label="Which apps">{apps.map(([k, title, icon]) => <button key={k} type="button" role="checkbox" aria-checked={v[k]} onClick={() => set(k, !v[k])}><Icon name={icon} size={20} /><b>{title}</b><i aria-hidden="true">{v[k] ? <Icon name="check" size={15} /> : null}</i></button>)}</div> : null}
+      {v.on_facebook && !facebook ? <p className="note">Your Facebook Page isn’t connected, so nothing is sent there. <Link href="/setup/facebook">Connect it</Link></p> : null}
       <div className="big-ticks">
         {places.map(([k, title, hint]) => <button key={k} type="button" role="checkbox" aria-checked={v[k]} onClick={() => set(k, !v[k])}><span className="row-text"><b>{title}</b><small>{hint}</small></span><i aria-hidden="true">{v[k] ? <Icon name="check" size={18} /> : null}</i></button>)}
       </div>
@@ -205,9 +214,9 @@ function Where({ v, set, posts }: Q & { posts: Post[] }) {
           <h2>Which reel?</h2>
           <div className="pick">
             <button type="button" className="any" aria-pressed={!v.media_id} onClick={() => set('media_id', '')}>Any<br />reel</button>
-            {posts.map((p) => <button key={p.media_id} type="button" aria-pressed={v.media_id === p.media_id} aria-label={p.caption_preview ?? 'A reel'} title={p.caption_preview ?? undefined} onClick={() => set('media_id', p.media_id)}><Thumb post={p} /></button>)}
+            {posts.filter((p) => p.media_type !== FACEBOOK || v.on_facebook || p.media_id === v.media_id).map((p) => <button key={p.media_id} type="button" aria-pressed={v.media_id === p.media_id} aria-label={p.caption_preview ?? 'A reel'} title={p.caption_preview ?? undefined} onClick={() => set('media_id', p.media_id)}><Thumb post={p} />{p.media_type === FACEBOOK ? <em>Facebook</em> : null}</button>)}
           </div>
-          <p className="hint">“Any reel” also works on the next one you post.</p>
+          {gap ? <p className="note">{gap}</p> : <p className="hint">“Any reel” also works on the next one you post.</p>}
         </>
       ) : null}
     </>
@@ -268,7 +277,7 @@ function First({ v, set, username }: Q & { username: string }) {
       <h1>Want something from them first?</h1>
       <p className="hint">You can skip this. They answer in the chat, then get the link.</p>
       <div className="big-ticks">
-        {tick(v.require_follow, 'Follow me', 'Only followers get the link', () => { button(); set('require_follow', !v.require_follow) })}
+        {tick(v.require_follow, 'Follow me', v.on_facebook ? (v.on_instagram ? 'Only followers get the link. Skipped on Facebook' : 'Facebook can’t check this, so it’s skipped') : 'Only followers get the link', () => { button(); set('require_follow', !v.require_follow) })}
         {v.require_follow ? <details className="extra"><summary>Change the message</summary><textarea className="inp" aria-label="Message for people who don’t follow yet" rows={2} value={v.follow_text} maxLength={640} placeholder={`Follow @${username || 'you'} first, then tap the button below 👇`} onChange={(e) => set('follow_text', e.target.value)} /></details> : null}
         {tick(Boolean(email), 'Their email', 'You can download the list', () => flip('email'))}
         {email ? words(email) : null}
@@ -287,7 +296,7 @@ function Tested({ v, word, tester, post, onClose }: { v: Draft; word: string; te
     <Sheet title="It’s in test mode" onClose={onClose} foot={<><Link className="btn quiet" href="/">See it on Home</Link><button type="button" className="btn" onClick={onClose}>OK</button></>}>
       <div className="tested">
         <span className="cov">{v.on_comment ? <Thumb post={post} any={post ? undefined : 'Any reel'} /> : <span className="thumb chat"><Icon name="home" size={28} /></span>}<em>Testing</em></span>
-        <p>Only <b>@{tester}</b> gets an answer. Nobody else does.</p>
+        <p>Only <b>@{tester}</b> gets an answer. Nobody else does.{v.on_facebook ? ' Facebook starts when you go live.' : ''}</p>
       </div>
       <ol className="todo">
         <li><span>Open Instagram as <b>@{tester}</b>.</span></li>

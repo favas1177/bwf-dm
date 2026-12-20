@@ -7,6 +7,7 @@ import { Columns, DayColumns } from '@/components/Columns'
 import { Glow } from '@/components/Glow'
 import { funnel, hourName, peakHour, ranked, totals } from '@/lib/report'
 import { getReport } from '@/lib/stats'
+import { personOf } from '@/lib/ig/network'
 import { titleOf } from '@/lib/ig/match'
 import { supabaseServer } from '@/lib/supabase/server'
 import { zoneOf } from '@/lib/zone'
@@ -26,10 +27,10 @@ const FILTERS: { key: string; label: string; events?: string[] }[] = [
 ]
 
 function describe(r: LogRow) {
-  const who = r.username ? `@${r.username}` : 'Someone'
+  const who = personOf(r).name
   const kw = <b>{r.keyword}</b>
   switch (r.event) {
-    case 'comment_dm': return <>{who} commented {kw} and got the DM</>
+    case 'comment_dm': return <>{who} commented {kw}{r.network === 'facebook' && r.username ? ' on Facebook' : ''} and got the DM</>
     case 'keyword_dm': return <>{who} {r.detail === 'story' ? 'replied to your story with' : 'messaged you'} {kw} and got the DM</>
     case 'file_delivered': return <>{who} tapped the button for {kw} and got the link</>
     case 'link_click': return <>{who} opened the link from {kw}</>

@@ -30,5 +30,5 @@ export default async function NewPage({ searchParams }: { searchParams: Promise<
   const original = rules.find((r) => String(r.id) === copy)
   return original
     ? <Editor key="copy" {...shared} start={{ ...fromRule(original), keyword: '', media_id: '', ends_at: '' }} />
-    : <Editor key="new" {...shared} fresh start={newDraft(shared.posts.some((p) => p.media_id === media) ? media : '')} />
+    : <Editor key="new" {...shared} fresh start={newDraft(shared.posts.some((p) => p.media_id === media) ? media : '', shared.facebook)} />
 }

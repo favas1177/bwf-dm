@@ -49,7 +49,20 @@ Your Setup page ticks this step by itself.
 3. Switch the app to **Live**. Until then, only people you add as testers get DMs.
 4. Create an automation, then comment your keyword from **another** account. The app ignores your own comments.
 
-## 5. Turn on phone alerts (optional)
+## 5. Add your Facebook Page (optional)
+
+The same automations can answer comments on your Facebook Page. Finish Instagram first, then open **Account → Facebook Page** and follow the steps there.
+
+1. In the same Meta app, open **Use cases** and add **Engage with customers on Messenger** and **Manage everything on your Page**. Meta doesn't let you remove a use case later.
+2. In [Graph API Explorer](https://developers.facebook.com/tools/explorer), choose your app and **User Token**. Add `pages_show_list`, `pages_messaging`, `pages_read_engagement`, `pages_read_user_content`, `pages_manage_metadata`, `pages_manage_engagement` and `business_management`.
+3. Click **Generate Access Token**, log in as yourself and **tick your Page**.
+4. Paste the token. BWF-DM swaps it for a lasting one and asks Meta to send your Page's comments here.
+5. Open an automation, tap **Change where**, switch on **Facebook** and save.
+6. Ask a friend to comment the keyword from their own profile.
+
+What's different on Facebook: it works on Pages, not personal profiles. "Follow me" is skipped because Facebook doesn't tell apps who follows a Page. Story replies, test mode and catching up on missed comments are only on Instagram.
+
+## 6. Turn on phone alerts (optional)
 
 Open **Account → Phone alerts** and click **Turn on alerts**. Install the free [ntfy](https://ntfy.sh) app, subscribe to the topic it shows and send a test. BWF-DM checks itself every morning and only writes when something needs you. The alerts go through ntfy.sh and never contain names or emails.
 
@@ -66,6 +79,8 @@ If you ask for an email or phone number, say what you'll use it for. Only send n
 | "The database isn't ready" | In Vercel, check that Supabase is connected under **Storage**, then redeploy. |
 | "Token is invalid" | Generate a new token and paste it into step 1 of Setup. No redeploy needed. |
 | "App secret doesn't belong to the app" | You have more than one Meta app. Copy the secret from the one that made the token. |
+| "No Page came with this token" | Make the token again and tick your Page, and your business if it asks. |
+| Facebook comments do nothing | Check that **Facebook** is switched on in the automation, and look at **Account → Facebook Page** to see whether comments arrive. |
 | Meta won't save the webhook | Copy both values again from your Setup page. Use your main address. |
 | Comments do nothing | Check that the app is **Live**, your account is public and **Webhook Subscription** is on. Then click **Turn on events** in the last step of Setup. |
 | The DM arrives but the button does nothing | Check that `messaging_postbacks` is subscribed in your Meta app. Some accounts also have a setting called **Allow access to messages**: search for it in Instagram's settings and turn it on. If yours doesn't have it, you don't need it. |

@@ -70,7 +70,7 @@ export default async function ResultsPage({ params }: { params: Promise<{ id: st
       ) : <p className="note">Results need a small database update. Run supabase/setup.sql again in the Supabase SQL editor.</p>}
 
       {asks.length ? <Link className="card row" href={`/people?rule=${id}&kind=${asks[0].kind}`}><span className="tile"><Icon name="people" size={20} /></span><span className="row-text"><b>See their answers</b><small>{asks.map(askName).join(', ')}</small></span><Icon name="next" size={19} /></Link> : null}
-      {rule.active && !ended && rule.on_comment !== false ? <div className="card pad"><CatchUp ruleId={id} /></div> : null}
+      {rule.active && !ended && rule.on_comment !== false && rule.on_instagram !== false ? <div className="card pad"><CatchUp ruleId={id} /></div> : null}
       <DeleteRule id={id} name={titleOf(rule.keyword)} action={deleteRule} />
       <div className="feet"><Link className="btn" href={`/rules/${id}`}>Open the editor</Link></div>
     </div>

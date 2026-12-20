@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: 'Automation' }
 export default async function RulePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ saved?: string }> }) {
   const id = Number((await params).id), { saved } = await searchParams
   if (!Number.isSafeInteger(id) || id < 1) notFound()
-  const { rules, posts, username, tester } = await editorData()
+  const { rules, posts, username, tester, facebook } = await editorData()
   const rule = rules.find((r) => r.id === id)
   if (!rule) notFound()
   const post = posts.find((p) => p.media_id === rule.media_id), word = keywordsOf(rule.keyword)[0]
@@ -36,7 +36,7 @@ export default async function RulePage({ params, searchParams }: { params: Promi
   }
 
   return (
-    <Editor key={id} id={id} start={fromRule(rule)} active={rule.active} testing={rule.testing} tested={saved === 'test' && rule.testing} posts={posts} username={username} tester={tester}
+    <Editor key={id} id={id} start={fromRule(rule)} active={rule.active} testing={rule.testing} tested={saved === 'test' && rule.testing} posts={posts} username={username} tester={tester} facebook={facebook}
       list={<nav className="others" aria-label="Your automations">{rules.map((r) => (
         <Link key={r.id} href={`/rules/${r.id}`} aria-current={r.id === id ? 'page' : undefined}>
           {r.on_comment !== false ? <Thumb post={posts.find((p) => p.media_id === r.media_id)} any={r.media_id ? undefined : 'Any'} /> : <span className="thumb chat"><Icon name="home" size={18} /></span>}

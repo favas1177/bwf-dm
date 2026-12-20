@@ -6,6 +6,8 @@ import { DayColumns } from '@/components/Columns'
 import { Glow } from '@/components/Glow'
 import { Icon } from '@/components/Icon'
 import { Thumb } from '@/components/Thumb'
+import { whereToFix } from '@/lib/daily'
+import { FACEBOOK } from '@/lib/fb/pair'
 import { askName, asksOf } from '@/lib/ig/ask'
 import { choicesOf, hasEnded } from '@/lib/ig/choices'
 import { titleOf } from '@/lib/ig/match'
@@ -30,7 +32,8 @@ function whatItDoes(r: Rule) {
   const choices = choicesOf(r).map((c) => c.title), asks = asksOf(r).map(askName)
   const what = choices.length ? `Asks ${choices.slice(0, -1).join(', ')} or ${choices.at(-1)}` : 'Sends your link'
   const first = [r.require_follow && 'follow', ...asks].filter(Boolean).join(', ')
-  return `${what}${r.on_comment === false ? (r.on_dm ? ' in DMs' : ' in stories') : ''}${first ? `. First: ${first}` : ''}`
+  const app = r.on_facebook ? (r.on_instagram === false ? '. Only on Facebook' : '. Also on Facebook') : ''
+  return `${what}${r.on_comment === false ? (r.on_dm ? ' in DMs' : ' in stories') : ''}${first ? `. First: ${first}` : ''}${app}`
 }
 
 export default async function HomePage({ searchParams }: { searchParams: Promise<{ in?: string }> }) {
@@ -39,7 +42,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const admin = secretKey() ? supabaseAdmin() : null
   const [{ data: ruleRows }, { data: postRows }, report, working, problem, tester] = await Promise.all([
     supabase.from('ig_rules').select('*').order('active', { ascending: false }).order('priority').order('id', { ascending: false }),
-    supabase.from('ig_posts').select('media_id, caption_preview, thumbnail_url, posted_at').order('posted_at', { ascending: false }),
+    supabase.from('ig_posts').select('media_id, caption_preview, thumbnail_url, posted_at, media_type').order('posted_at', { ascending: false }),
     getReport(DAYS, zone),
     admin && getState(admin, 'last_webhook_at').catch(() => null),
     admin && getState<string>(admin, 'problem').catch(() => null),
@@ -67,7 +70,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
 
   const tests = rules.filter((r) => !r.active && r.testing), shown = rules.filter((r) => place.test(r) && !tests.includes(r))
   const picture = (r: Rule) => (r.on_comment !== false ? <Thumb post={r.media_id ? posts.get(r.media_id) : undefined} any={r.media_id ? undefined : 'Any reel'} /> : <span className="thumb chat"><Icon name="home" /></span>)
-  const newest = list[0]
+  const newest = list.find((p) => p.media_type !== FACEBOOK)
   const uncovered = newest && !rules.some((r) => r.active && r.on_comment !== false && (!r.media_id || r.media_id === newest.media_id))
 
   return (
@@ -87,7 +90,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           </section>
         ))}
         {setup}
-        {working && problem ? <p className="note bad">{problem} <Link href={problem.includes('Analytics') ? '/activity?show=failed#latest' : '/setup'}>{problem.includes('Analytics') ? 'See what failed' : 'Open setup'}</Link></p> : null}
+        {working && problem ? <p className="note bad">{problem} <Link href={whereToFix(problem)}>{problem.includes('Analytics') ? 'See what failed' : 'Open setup'}</Link></p> : null}
         {uncovered ? <p className="note">Your newest reel has no keyword yet. <Link href={`/rules/new?media=${newest.media_id}`}>Add one</Link></p> : null}
         <nav className="words" aria-label="Show">{PLACES.map((p) => <Link key={p.key} href={p.key ? `/?in=${p.key}` : '/'} scroll={false} aria-current={p === place ? 'true' : undefined}>{p.label}</Link>)}</nav>
         {shown.length ? (

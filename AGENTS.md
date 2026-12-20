@@ -5,7 +5,8 @@ Free, self-hosted comment-to-DM tool by @buildwithfavas. One Next.js app on Verc
 | Task | Go to |
 |---|---|
 | Instagram logic (matching, DM flow, catch-up, Graph API) | `lib/ig/` (pure parts are tested in `tests/`) |
-| Webhook | `app/api/webhook/route.ts`, then `lib/ig/process.ts` |
+| Webhook | `lib/webhook.ts` (signature, answer to Meta), `app/api/webhook/route.ts`, then `lib/ig/process.ts` |
+| Facebook Page | `lib/fb/`: `connect.ts` (token), `events.ts`, `page.ts` (answers the same calls as Instagram, so `lib/ig/handlers.ts` serves both), `pair.ts` (which reel is which). Its own webhook: `app/api/webhook/facebook/`. Setup: `app/(app)/setup/facebook/` |
 | Meta keys and settings (encrypted in the database) | `lib/config.ts` |
 | Guided setup | `lib/setup.ts` (which step is next), `app/(app)/setup/`, `app/setup-actions.ts` |
 | Daily check and phone alerts | `lib/daily.ts`, `lib/alert.ts` (ntfy.sh), `vercel.json` |
@@ -21,6 +22,7 @@ Free, self-hosted comment-to-DM tool by @buildwithfavas. One Next.js app on Verc
 | Look | `app/globals.css`: only blue, black, white and grey, dark only, one soft blue light per page. No blur, no video, no UI library. Status and errors are told by words and icons, never by another colour. |
 
 - A new column must be optional everywhere: people deploy before they run `setup.sql`. `saveRule` drops unknown columns, or refuses when the option would change what people get.
+- Facebook: a reel keeps its Instagram number everywhere, and `ig_posts.fb_ids` holds its Facebook ones. No follow check, story replies or test mode there (`lib/ig/network.ts`). The commenter is often hidden, so the person is known by `recipient_id` from the DM. `network` is empty for Instagram.
 - `getState()` throws on a database error; null only means "never saved". Never treat an error as empty before saving.
 - The login check lives in `proxy.ts`. Its matcher must stay exact: a page it doesn't cover is open to anyone.
 - Security headers are in `next.config.ts`. A new outside service in the browser needs an entry there.

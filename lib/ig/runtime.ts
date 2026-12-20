@@ -17,7 +17,7 @@ async function getAccount(db: Admin, graph: Graph, id: string): Promise<IgAccoun
 }
 
 // Everything the Instagram code needs, or null until Instagram is connected.
-export async function getRuntime(origin: string, known?: Config): Promise<(Deps & { admin: Admin }) | null> {
+export async function getRuntime(origin: string, known?: Config): Promise<(Deps & { admin: Admin; graph: Graph }) | null> {
   const admin = supabaseAdmin()
   const config = known ?? (await getConfig(admin))
   if (!isConnected(config)) return null

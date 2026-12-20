@@ -1,6 +1,7 @@
 import 'server-only'
 import { sendAlert } from '@/lib/alert'
-import { getConfig, isConnected } from '@/lib/config'
+import { getConfig, isConnected, isPageConnected } from '@/lib/config'
+import { createPage } from '@/lib/fb/page'
 import { explainGraphError, isBusy } from '@/lib/ig/explain'
 import { createGraph, type GraphResult, type IgAccount } from '@/lib/ig/graph'
 import { pruneOld, syncPostsIfStale } from '@/lib/posts'
@@ -12,6 +13,12 @@ export function findProblem(account: GraphResult<IgAccount>, sent: number, faile
   if (failed >= 5 && failed > sent) return `${failed} messages failed in the last day, and only ${sent} went out. Analytics shows why.`
   return null
 }
+
+export const findPageProblem = (page: GraphResult | null): string | null =>
+  page && !page.ok && page.code !== undefined && !isBusy(page.code) ? explainGraphError(page.code, page.message, 'Facebook') : null
+
+// The page that helps with a problem, judged by its own words. Home links there too.
+export const whereToFix = (problem: string) => (problem.includes('Analytics') ? '/activity?show=failed#latest' : problem.includes('Facebook') ? '/setup/facebook' : '/setup')
 
 // Runs once a day. The visit also keeps a free Supabase project from looking unused.
 export async function dailyCheck(origin: string): Promise<'done' | 'already ran' | 'not set up'> {
@@ -25,14 +32,15 @@ export async function dailyCheck(origin: string): Promise<'done' | 'already ran'
   if (!isConnected(config)) return 'not set up'
   const since = new Date(Date.now() - 864e5).toISOString()
   const tally = (events: string[]) => db.from('ig_dm_log').select('id', { count: 'exact', head: true }).gte('created_at', since).in('event', events).then((r) => r.count ?? 0)
-  const [account, sent, failed] = await Promise.all([
+  const [account, sent, failed, page] = await Promise.all([
     createGraph(config.igToken, config.igAccountId).whoAmI(),
     tally(['comment_dm', 'keyword_dm', 'file_delivered']),
     tally(['error']),
+    isPageConnected(config) ? createPage(config.fbToken, config.fbPageId).whoAmI() : null,
     syncPostsIfStale(0),
   ])
-  const problem = findProblem(account, sent, failed)
+  const problem = findProblem(account, sent, failed) ?? findPageProblem(page)
   await setState(db, 'problem', problem)
-  if (problem && config.alertTopic) await sendAlert(config.alertTopic, problem, `${origin}/${failed && account.ok ? 'activity?show=failed#latest' : 'setup'}`)
+  if (problem && config.alertTopic) await sendAlert(config.alertTopic, problem, `${origin}${whereToFix(problem)}`)
   return 'done'
 }

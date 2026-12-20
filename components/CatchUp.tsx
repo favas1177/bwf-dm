@@ -39,7 +39,7 @@ export function CatchUp({ ruleId }: { ruleId: number }) {
   return (
     <section className="catch" aria-live="polite">
       <h2>Catch up on missed comments</h2>
-      <p className="muted">Finds people who wrote your keyword in the last 7 days and never got a DM. Nothing is sent until you say so.</p>
+      <p className="muted">Finds people who wrote your keyword on Instagram in the last 7 days and never got a DM. Nothing is sent until you say so.</p>
 
       {missed && !missed.error && !finished ? (
         total ? (

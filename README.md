@@ -11,6 +11,7 @@ A free tool by [@buildwithfavas](https://www.instagram.com/buildwithfavas/).
 ## What it does
 
 - **Comments, story replies and DMs.** One keyword works in all three, or only where you want it.
+- **Facebook too.** Connect your Page and the same automation answers comments there. It knows which reel is which on both apps.
 - **A keyword per reel,** or one for every post. Give an automation several, like `build, kit, link`. Any language, Malayalam included.
 - **No spam.** One DM per person a day, if you want, and DMs can need the keyword on its own so chats are left alone.
 - **Easy to build.** Five simple questions, and you can skip the last, one per screen, then you’re live. Made for phones.
