@@ -35,6 +35,12 @@ async function byTime(db: Admin, page: ReturnType<typeof createPage>, e: { media
   return null
 }
 
+// Posted after the last look at the lists? Then look again now, instead of in a minute or two.
+async function isNews(db: Admin, page: ReturnType<typeof createPage>, postId: string) {
+  const [post, last] = await Promise.all([page.getPost(postId), getState<string>(db, 'posts_synced_at')])
+  return post.ok && Date.parse(post.data.created_time ?? '') > Date.parse(last ?? '') - 6e4
+}
+
 // Runs after Meta got its answer, so nothing here may throw.
 export async function processPageEvents(events: PageEvent[], origin: string, config: Config) {
   if (!events.length) return // likes, shares and the like: most of what a Page sends
@@ -47,7 +53,7 @@ export async function processPageEvents(events: PageEvent[], origin: string, con
     for (const e of fromOthers) {
       if (e.kind !== 'comment') { await runEvent(e, deps); continue }
       let known = await ownId(admin, e.postIds)
-      if (!known) { await syncPostsIfStale(2); known = (await ownId(admin, e.postIds)) ?? (await byTime(admin, graph, e)) } // a post from a moment ago
+      if (!known) { await syncPostsIfStale((await isNews(admin, graph, e.mediaId)) ? 0 : 2); known = (await ownId(admin, e.postIds)) ?? (await byTime(admin, graph, e)) } // a post from a moment ago
       e.mediaId = known ?? e.mediaId
       const result = await runEvent(e, deps)
       await setState(admin, 'fb_last_comment', { at: new Date().toISOString(), result: typeof result === 'string' ? result : 'failed', known: Boolean(known) } satisfies LastComment)

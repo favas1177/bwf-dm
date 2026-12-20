@@ -7,6 +7,7 @@ import { toForm, withHttps, type Draft } from '@/lib/draft'
 import { appsOf } from '@/lib/fb/pair'
 import { askName, defaultQuestion, KINDS } from '@/lib/ig/ask'
 import { MAX_CHOICES } from '@/lib/ig/choices'
+import { NEXT } from '@/lib/next-reel'
 import { keywordsOf, titleOf } from '@/lib/ig/match'
 import type { Ask, Choice, Post } from '@/lib/types'
 import { Glow } from './Glow'
@@ -108,6 +109,7 @@ export function Editor({ id, start, active = false, testing = false, fresh, test
   }, [changed])
 
   const post = posts.find((p) => p.media_id === v.media_id), word = keywordsOf(v.keyword)[0] ?? ''
+  const label = v.media_id === NEXT ? 'Next reel' : 'Any reel'
   const several = !v.direct && v.choices.length > 1, at = STEPS.indexOf(step as (typeof STEPS)[number])
 
   if (step !== 'check') {
@@ -130,7 +132,7 @@ export function Editor({ id, start, active = false, testing = false, fresh, test
     )
   }
 
-  const places = [v.on_comment && (post ? 'comments on your reel' : 'comments on any reel'), v.on_story && 'replies to your story', v.on_dm && 'sends you a DM'].filter(Boolean)
+  const places = [v.on_comment && (v.media_id === NEXT ? 'comments on your next reel' : post ? 'comments on your reel' : 'comments on any reel'), v.on_story && 'replies to your story', v.on_dm && 'sends you a DM'].filter(Boolean)
     .join(', or ') + (v.on_facebook ? (v.on_instagram ? ', on Instagram or Facebook' : ', on Facebook') : '')
   const gives = v.direct ? [] : [v.require_follow && 'a follow', ...v.collect.map((a) => (a.kind === 'other' ? a.label.trim().toLowerCase() || 'an answer' : `their ${askName(a)}`))].filter(Boolean) as string[]
   return (
@@ -148,7 +150,7 @@ export function Editor({ id, start, active = false, testing = false, fresh, test
           {state.saved === 'saved' && !fixing ? <p className="note good" role="status">{state.note ?? 'Saved.'}</p> : null}
 
           <Part n={1} title={`Someone ${places}`} change={() => go('word')} also={['Change where', () => go('where')]}>
-            <div className="said">{v.on_comment ? <Thumb post={post} any={post ? undefined : 'Any reel'} /> : <span className="thumb chat"><Icon name="home" size={22} /></span>}<p className="bub me">{keywordsOf(v.keyword).slice(0, 3).join(' or ') || '…'}</p></div>
+            <div className="said">{v.on_comment ? <Thumb post={post} any={post ? undefined : label} /> : <span className="thumb chat"><Icon name="home" size={22} /></span>}<p className="bub me">{keywordsOf(v.keyword).slice(0, 3).join(' or ') || '…'}</p></div>
           </Part>
           <Part n={2} title={several ? 'They get your question' : 'They get your message'} change={() => go('say')}>
             <p className="bub">{v.dm_text || '…'}</p>
@@ -216,12 +218,14 @@ function Where({ v, set, posts, facebook }: Q & { posts: Post[]; facebook: boole
       {v.on_comment ? (
         <>
           <h2>Which reel?</h2>
+          {v.media_id === NEXT ? <p className="note">Go live first, then post your reel as usual. The first new one gets this by itself{v.on_instagram && v.on_facebook ? ', and so does its Facebook copy' : ''}.</p> : null}
           <div className="pick">
             <button type="button" className="any" aria-pressed={!v.media_id} onClick={() => set('media_id', '')}>Any<br />reel</button>
+            <button type="button" className="any" aria-pressed={v.media_id === NEXT} onClick={() => set('media_id', NEXT)}>My next<br />reel</button>
             {posts.filter((p) => onChosen(p, v) || p.media_id === v.media_id).map((p) => <button key={p.media_id} type="button" aria-pressed={v.media_id === p.media_id} aria-label={p.caption_preview ?? 'A reel'} title={p.caption_preview ?? undefined} onClick={() => set('media_id', p.media_id)}><Thumb post={p} />{both ? <Tags post={p} /> : null}</button>)}
           </div>
-          {both && v.on_instagram && v.on_facebook ? <p className="hint">A video with both tags works on both apps. You only pick it once.</p> : null}
-          {gap ? <p className="note">{gap}</p> : <p className="hint">“Any reel” also works on the next one you post.</p>}
+          {both && v.on_instagram && v.on_facebook && v.media_id !== NEXT ? <p className="hint">A video with both tags works on both apps. You only pick it once.</p> : null}
+          {v.media_id === NEXT ? null : gap ? <p className="note">{gap}</p> : <p className="hint">“Any reel” also works on the next one you post.</p>}
         </>
       ) : null}
     </>
@@ -300,12 +304,12 @@ function Tested({ v, word, tester, post, onClose }: { v: Draft; word: string; te
   return (
     <Sheet title="It’s in test mode" onClose={onClose} foot={<><Link className="btn quiet" href="/">See it on Home</Link><button type="button" className="btn" onClick={onClose}>OK</button></>}>
       <div className="tested">
-        <span className="cov">{v.on_comment ? <Thumb post={post} any={post ? undefined : 'Any reel'} /> : <span className="thumb chat"><Icon name="home" size={28} /></span>}<em>Testing</em></span>
+        <span className="cov">{v.on_comment ? <Thumb post={post} any={post ? undefined : v.media_id === NEXT ? 'Next reel' : 'Any reel'} /> : <span className="thumb chat"><Icon name="home" size={28} /></span>}<em>Testing</em></span>
         <p>Only <b>@{tester}</b> gets an answer. Nobody else does.{v.on_facebook ? ' Facebook starts when you go live.' : ''}</p>
       </div>
       <ol className="todo">
         <li><span>Open Instagram as <b>@{tester}</b>.</span></li>
-        <li><span>{v.on_comment ? <>Comment <b>{word}</b> {post ? 'on this reel' : 'on any of your reels'}.</> : <>{v.on_dm ? 'Send yourself the DM' : 'Reply to your story with'} <b>{word}</b>.</>}</span></li>
+        <li><span>{v.on_comment ? <>{v.media_id === NEXT ? 'Post your reel. Then comment' : 'Comment'} <b>{word}</b> {v.media_id === NEXT ? 'on it' : post ? 'on this reel' : 'on any of your reels'}.</> : <>{v.on_dm ? 'Send yourself the DM' : 'Reply to your story with'} <b>{word}</b>.</>}</span></li>
         <li><span>Does the DM arrive? Come back and tap <b>Go live</b>.</span></li>
       </ol>
     </Sheet>

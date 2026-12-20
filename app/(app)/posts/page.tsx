@@ -28,13 +28,13 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   const read = () => supabase.from('ig_posts').select('*').order('posted_at', { ascending: false }).limit(60)
   const [first, { data: ruleRows }, report] = await Promise.all([
     read(),
-    supabase.from('ig_rules').select('id, keyword, media_id, on_comment').eq('active', true),
+    supabase.from('ig_rules').select('*').eq('active', true),
     getReport(365, zone),
   ])
   await keepPostsFresh(Boolean(first.data?.length))
   const all = ((first.data?.length ? first.data : (await read()).data) ?? []) as Post[]
-  const rules = ((ruleRows as Pick<Rule, 'id' | 'keyword' | 'media_id' | 'on_comment'>[] | null) ?? []).filter((r) => r.on_comment !== false)
-  const everywhere = rules.filter((r) => !r.media_id)
+  const rules = ((ruleRows as Pick<Rule, 'id' | 'keyword' | 'media_id' | 'on_comment' | 'next_since'>[] | null) ?? []).filter((r) => r.on_comment !== false)
+  const everywhere = rules.filter((r) => !r.media_id && !r.next_since)
 
   const cards = all.map((post) => ({
     post,

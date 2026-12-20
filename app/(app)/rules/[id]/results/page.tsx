@@ -11,6 +11,7 @@ import { Thumb } from '@/components/Thumb'
 import { askName, asksOf } from '@/lib/ig/ask'
 import { choicesOf, hasEnded } from '@/lib/ig/choices'
 import { titleOf } from '@/lib/ig/match'
+import { isWaiting, reelLabel } from '@/lib/next-reel'
 import { tally, type RuleReport } from '@/lib/report'
 import { isOwner } from '@/lib/owner'
 import { getState, supabaseAdmin } from '@/lib/supabase/admin'
@@ -46,7 +47,7 @@ export default async function ResultsPage({ params }: { params: Promise<{ id: st
         <Link className="round" href={`/rules/${id}/share`} aria-label="Share as a recipe"><Icon name="share" size={20} /></Link>
       </header>
       <div className="who">
-        {rule.on_comment !== false ? <Thumb post={post as Post | null} any={rule.media_id ? undefined : 'Any reel'} /> : <span className="thumb chat"><Icon name="home" size={28} /></span>}
+        {rule.on_comment !== false ? <Thumb post={post as Post | null} any={reelLabel(rule)} /> : <span className="thumb chat"><Icon name="home" size={28} /></span>}
         <div><h2>{titleOf(rule.keyword)}</h2><Status id={id} now={rule.active ? 'live' : rule.testing ? 'test' : 'off'} name={titleOf(rule.keyword)} tester={tester ?? ''} ended={ended} /></div>
       </div>
 
@@ -70,7 +71,7 @@ export default async function ResultsPage({ params }: { params: Promise<{ id: st
       ) : <p className="note">Results need a small database update. Run supabase/setup.sql again in the Supabase SQL editor.</p>}
 
       {asks.length ? <Link className="card row" href={`/people?rule=${id}&kind=${asks[0].kind}`}><span className="tile"><Icon name="people" size={20} /></span><span className="row-text"><b>See their answers</b><small>{asks.map(askName).join(', ')}</small></span><Icon name="next" size={19} /></Link> : null}
-      {rule.active && !ended && rule.on_comment !== false && rule.on_instagram !== false ? <div className="card pad"><CatchUp ruleId={id} /></div> : null}
+      {rule.active && !ended && rule.on_comment !== false && rule.on_instagram !== false && !isWaiting(rule) ? <div className="card pad"><CatchUp ruleId={id} /></div> : null}
       <DeleteRule id={id} name={titleOf(rule.keyword)} action={deleteRule} />
       <div className="feet"><Link className="btn" href={`/rules/${id}`}>Open the editor</Link></div>
     </div>

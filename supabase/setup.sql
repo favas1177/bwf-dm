@@ -45,6 +45,8 @@ alter table public.ig_rules add column if not exists testing      boolean not nu
 -- Which apps it works on. Facebook needs a connected Page
 alter table public.ig_rules add column if not exists on_instagram boolean not null default true;
 alter table public.ig_rules add column if not exists on_facebook  boolean not null default false;
+-- Waits for the first reel posted after this moment, which then becomes media_id
+alter table public.ig_rules add column if not exists next_since   timestamptz;
 
 -- ─────────────────────────────────────────────
 -- Posts: your newest posts, copied from Instagram

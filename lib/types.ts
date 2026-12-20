@@ -10,6 +10,7 @@ export type Rule = {
   id: number
   keyword: string
   media_id: string | null
+  next_since: string | null // waits for the first reel posted after this, then that becomes media_id
   public_reply: string | null
   dm_text: string
   button_label: string | null

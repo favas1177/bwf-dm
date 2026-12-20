@@ -11,7 +11,7 @@ type Raw = { id: string; message?: string; created_time?: string; permalink_url?
 type RawReel = { id: string; description?: string; created_time?: string; permalink_url?: string; picture?: string }
 const POST = 'id,message,created_time,permalink_url,full_picture,attachments{type,description,target}'
 const onFacebook = (link?: string) => (link?.startsWith('/') ? `https://www.facebook.com${link}` : link ?? null)
-const toReel = (v: RawReel): PagePost => ({ id: v.id, ids: [v.id], text: v.description ?? '', at: v.created_time ?? '', link: onFacebook(v.permalink_url), picture: v.picture ?? null })
+const toReel = (v: RawReel): PagePost => ({ id: v.id, ids: [v.id], text: v.description ?? '', at: v.created_time ?? '', link: onFacebook(v.permalink_url), picture: v.picture ?? null, reel: true })
 
 export const tail = (id: string) => id.split('_').at(-1) ?? id
 

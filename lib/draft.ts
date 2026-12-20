@@ -1,11 +1,13 @@
 import type { Recipe } from './recipe'
+import { isWaiting, NEXT } from './next-reel'
 import { asksOf } from './ig/ask'
 import { choicesOf } from './ig/choices'
 import type { Ask, Choice, Rule } from './types'
 
+// media_id: a reel's number, NEXT, or empty for any reel. waited: it was waiting when the editor opened.
 // What the editor works on. One button or three, they all live in `choices`; `direct` means no button at all.
 export type Draft = {
-  keyword: string; media_id: string; public_reply: string; dm_text: string; choices: Choice[]; direct: boolean
+  keyword: string; media_id: string; waited: boolean; public_reply: string; dm_text: string; choices: Choice[]; direct: boolean
   require_follow: boolean; follow_text: string; collect: Ask[]; track_clicks: boolean; dm_exact: boolean; once_a_day: boolean
   on_instagram: boolean; on_facebook: boolean; on_comment: boolean; on_story: boolean; on_dm: boolean; ends_at: string; ended_text: string
 }
@@ -17,7 +19,7 @@ const button = (title: string, text = '', url = '', words = ''): Choice => ({ ti
 
 export function newDraft(media = '', facebook = false): Draft {
   return {
-    keyword: '', media_id: media, public_reply: 'Sent it to your DMs 📩\nCheck your DMs 👀\nIt’s in your inbox ✅', dm_text: 'Hey! Want the link from the reel?',
+    keyword: '', media_id: media, waited: false, public_reply: 'Sent it to your DMs 📩\nCheck your DMs 👀\nIt’s in your inbox ✅', dm_text: 'Hey! Want the link from the reel?',
     choices: [button('Send it to me', 'Here you go 👇')], direct: false, require_follow: false, follow_text: '', collect: [], track_clicks: true, dm_exact: true, once_a_day: true,
     on_instagram: true, on_facebook: facebook, on_comment: true, on_story: false, on_dm: false, ends_at: '', ended_text: '',
   }
@@ -26,7 +28,7 @@ export function newDraft(media = '', facebook = false): Draft {
 export function fromRule(r: Rule): Draft {
   const several = choicesOf(r)
   return {
-    keyword: r.keyword, media_id: r.media_id ?? '', public_reply: r.public_reply ?? '', dm_text: r.dm_text,
+    keyword: r.keyword, media_id: isWaiting(r) ? NEXT : r.media_id ?? '', waited: isWaiting(r), public_reply: r.public_reply ?? '', dm_text: r.dm_text,
     choices: several.length ? several : [button(r.button_label ?? '', r.delivery_text ?? '', r.delivery_url ?? '')], direct: !several.length && !r.button_label,
     require_follow: r.require_follow, follow_text: r.follow_text ?? '', collect: asksOf(r), track_clicks: r.track_clicks === true,
     dm_exact: r.on_dm ? r.dm_exact === true : true, // the safe choice whenever DMs get switched on

@@ -34,7 +34,7 @@ const listens = (r: Rule, on: Where) => (on === 'comment' ? r.on_comment !== fal
 
 // `rules` come sorted by priority, so the first match wins. The chosen post only matters for comments.
 export function matchRule(text: string, mediaId: string | null, rules: Rule[], on: Where = 'comment'): Rule | null {
-  return rules.find((r) => listens(r, on) && (on !== 'comment' || !r.media_id || r.media_id === mediaId) && keywordsOf(r.keyword).some((k) => (on === 'dm' && r.dm_exact ? isOnly : contains)(text, k))) ?? null
+  return rules.find((r) => listens(r, on) && (on !== 'comment' || (r.media_id ? r.media_id === mediaId : !r.next_since)) && keywordsOf(r.keyword).some((k) => (on === 'dm' && r.dm_exact ? isOnly : contains)(text, k))) ?? null
 }
 
 // Who answers when several automations fit: the lower number, then the one made for that post, then the older one.

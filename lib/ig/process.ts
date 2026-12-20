@@ -1,6 +1,6 @@
 import 'server-only'
 import type { Config } from '@/lib/config'
-import { syncPostsIfStale } from '@/lib/posts'
+import { meetReel, syncPostsIfStale } from '@/lib/posts'
 import { setState, supabaseAdmin } from '@/lib/supabase/admin'
 import { handleComment, handleMessage, handlePostback, type Deps, type Heard, type Outcome } from './handlers'
 import type { LastMessage } from '@/lib/setup'
@@ -36,6 +36,7 @@ export async function processEvents(events: IgEvent[], origin: string, config: C
     if (!deps) return
 
     for (const e of events) {
+      if (e.kind === 'comment') await meetReel(deps.admin, deps.graph, e.mediaId).catch((err) => console.error('New reel:', err instanceof Error ? err.message : err))
       const heard = await runEvent(e, deps)
       if (heard && typeof heard !== 'string' && e.kind === 'message' && heard.result !== 'skipped') await setState(deps.admin, 'last_message', { at: new Date().toISOString(), on: e.on, result: heard.result, keyword: heard.keyword } satisfies LastMessage).catch(() => {})
     }

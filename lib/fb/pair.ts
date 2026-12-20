@@ -1,4 +1,4 @@
-export type PagePost = { id: string; ids: string[]; text: string; at: string; link: string | null; picture: string | null }
+export type PagePost = { id: string; ids: string[]; text: string; at: string; link: string | null; picture: string | null; reel?: boolean }
 export type Known = { media_id: string; caption: string | null; posted_at: string | null; fb_ids: string[] | null; media_type: string | null }
 
 export const FACEBOOK = 'FACEBOOK' // media_type of a post that's only on the Page
@@ -46,7 +46,7 @@ export function mergePage(posts: PagePost[], reels: PagePost[]): PagePost[] {
     const twin = out.find((p) => p.ids.some((i) => r.ids.includes(i))) ?? out.find((p) => Math.abs(Date.parse(p.at) - Date.parse(r.at)) < 2 * MINUTE && (!p.text || !r.text || sameText(words(p.text), words(r.text))))
     if (!twin) { out.push(r); continue }
     twin.ids = [...new Set([...twin.ids, ...r.ids])]
-    twin.text ||= r.text; twin.picture ??= r.picture; twin.link ??= r.link
+    twin.reel = true; twin.text ||= r.text; twin.picture ??= r.picture; twin.link ??= r.link
   }
   return out
 }

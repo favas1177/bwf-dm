@@ -11,6 +11,7 @@ import { FACEBOOK } from '@/lib/fb/pair'
 import { askName, asksOf } from '@/lib/ig/ask'
 import { choicesOf, hasEnded } from '@/lib/ig/choices'
 import { titleOf } from '@/lib/ig/match'
+import { isWaiting, reelLabel } from '@/lib/next-reel'
 import { keepPostsFresh } from '@/lib/posts'
 import { totals } from '@/lib/report'
 import { getReport } from '@/lib/stats'
@@ -33,6 +34,7 @@ function whatItDoes(r: Rule) {
   const what = choices.length ? `Asks ${choices.slice(0, -1).join(', ')} or ${choices.at(-1)}` : 'Sends your link'
   const first = [r.require_follow && 'follow', ...asks].filter(Boolean).join(', ')
   const app = r.on_facebook ? (r.on_instagram === false ? '. Only on Facebook' : '. Also on Facebook') : ''
+  if (r.on_comment !== false && isWaiting(r) && (r.active || r.testing)) return `Waiting for your next reel${app}`
   return `${what}${r.on_comment === false ? (r.on_dm ? ' in DMs' : ' in stories') : ''}${first ? `. First: ${first}` : ''}${app}`
 }
 
@@ -69,9 +71,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   }
 
   const tests = rules.filter((r) => !r.active && r.testing), shown = rules.filter((r) => place.test(r) && !tests.includes(r))
-  const picture = (r: Rule) => (r.on_comment !== false ? <Thumb post={r.media_id ? posts.get(r.media_id) : undefined} any={r.media_id ? undefined : 'Any reel'} /> : <span className="thumb chat"><Icon name="home" /></span>)
+  const picture = (r: Rule) => (r.on_comment !== false ? <Thumb post={r.media_id ? posts.get(r.media_id) : undefined} any={reelLabel(r)} /> : <span className="thumb chat"><Icon name="home" /></span>)
   const newest = list.find((p) => p.media_type !== FACEBOOK)
-  const uncovered = newest && !rules.some((r) => r.active && r.on_comment !== false && (!r.media_id || r.media_id === newest.media_id))
+  const uncovered = newest && !rules.some((r) => r.active && r.on_comment !== false && (r.media_id ? r.media_id === newest.media_id : !r.next_since))
 
   return (
     <div className="home">

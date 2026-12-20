@@ -12,6 +12,7 @@ A free tool by [@buildwithfavas](https://www.instagram.com/buildwithfavas/).
 
 - **Comments, story replies and DMs.** One keyword works in all three, or only where you want it.
 - **Instagram and Facebook.** Connect your Facebook Page too, and one automation answers on both. Each video shows once, tagged IG, FB or both.
+- **Ready before you post.** Choose “My next reel”, go live and post as usual. The automation attaches itself, on Facebook too.
 - **A keyword per reel,** or one for every post. Give an automation several, like `build, kit, link`. Any language, Malayalam included.
 - **No spam.** One DM per person a day, if you want, and DMs can need the keyword on its own so chats are left alone.
 - **Easy to build.** Five simple questions, one per screen, and you’re live. Made for phones.

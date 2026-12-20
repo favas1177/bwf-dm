@@ -3,7 +3,8 @@ import { after } from 'next/server'
 import { getConfig, isPageConnected, type Config } from '@/lib/config'
 import { createPage, tail } from '@/lib/fb/page'
 import { FACEBOOK, pairPosts, type Known, type PagePost } from '@/lib/fb/pair'
-import { createGraph, type IgMedia } from '@/lib/ig/graph'
+import { createGraph, type Graph, type IgMedia } from '@/lib/ig/graph'
+import { assignNext, type Reel, type Waiting } from '@/lib/next-reel'
 import { getState, setState, supabaseAdmin, type Admin } from '@/lib/supabase/admin'
 import { secretKey } from '@/lib/supabase/keys'
 
@@ -52,7 +53,9 @@ export async function syncPostsIfStale(maxAgeMinutes = 10): Promise<{ synced: nu
       const { error } = await db.from('ig_posts').upsert(posts.map(toPostRow))
       if (error) return { skipped: error.message }
     }
-    if (isPageConnected(config)) await syncPage(db, config).catch((e) => console.error('Facebook posts:', e instanceof Error ? e.message : e))
+    const oops = (what: string) => (e: unknown) => console.error(what, e instanceof Error ? e.message : e)
+    const pageReels = isPageConnected(config) ? await syncPage(db, config).catch(oops('Facebook posts:')) : undefined
+    await attachNext(db, pageReels ?? new Set()).catch(oops('Next reel:'))
     await setState(db, 'posts_synced_at', new Date().toISOString())
     return { synced: posts.length }
   } catch (e) {
@@ -60,8 +63,32 @@ export async function syncPostsIfStale(maxAgeMinutes = 10): Promise<{ synced: nu
   }
 }
 
-// Ties each reel to its copy on the Page. Posts that are only on Facebook get a row of their own.
-async function syncPage(db: Admin, config: Config) {
+// Gives waiting automations the reel they waited for.
+async function attachNext(db: Admin, pageReels: Set<string>) {
+  const { data: waiting, error } = await db.from('ig_rules').select('id, next_since, on_instagram, on_facebook').not('next_since', 'is', null).or('active.eq.true,testing.eq.true')
+  if (error || !waiting.length) return // nobody waits, or a database from before this existed
+  const since = waiting.map((w) => w.next_since as string).sort((a, b) => Date.parse(a) - Date.parse(b))[0]
+  const { data: reels } = await db.from('ig_posts').select('media_id, posted_at, media_type, fb_ids').gt('posted_at', since).order('posted_at').limit(100)
+  const { attach, later } = assignNext(waiting as Waiting[], ((reels ?? []) as Reel[]).map((r) => ({ ...r, reel: pageReels.has(r.media_id) })))
+  // The others first: then a second run at the same moment can't hand them the reel that's being given away here.
+  for (const { id, next_since } of later) await db.from('ig_rules').update({ next_since }).eq('id', id).not('next_since', 'is', null)
+  for (const { id, media_id } of attach) await db.from('ig_rules').update({ media_id, next_since: null }).eq('id', id).not('next_since', 'is', null)
+}
+
+// A comment on a reel this site hasn't seen, while an automation waits for one: look now, so the first comment is answered too.
+export async function meetReel(db: Admin, graph: Pick<Graph, 'getMedia'>, mediaId: string) {
+  const { data: waiting, error } = await db.from('ig_rules').select('next_since').not('next_since', 'is', null)
+  if (error || !waiting.length || !mediaId) return
+  const { data: known } = await db.from('ig_posts').select('media_id').eq('media_id', mediaId).maybeSingle()
+  if (known) return
+  const media = await graph.getMedia(mediaId)
+  if (!media.ok) return
+  await db.from('ig_posts').upsert(toPostRow(media.data)) // known from now on, so an old reel is only looked up once
+  if (waiting.some((w) => Date.parse(media.data.timestamp ?? '') > Date.parse(w.next_since))) await syncPostsIfStale(0)
+}
+
+// Ties each reel to its copy on the Page. Posts that are only on Facebook get a row of their own. Returns which of those are reels.
+async function syncPage(db: Admin, config: Config): Promise<Set<string> | undefined> {
   const page = await createPage(config.fbToken, config.fbPageId).listPosts()
   if (!page.ok) return
   const [{ data: rows, error }, { data: rules }] = await Promise.all([
@@ -78,6 +105,7 @@ async function syncPage(db: Admin, config: Config) {
   had.push(...merged.map((r) => r.media_id).filter((m) => !chosen.has(m)))
   if (had.length) await db.from('ig_posts').delete().eq('media_type', FACEBOOK).in('media_id', had) // it stood alone until its reel turned up
   if (alone.length) await db.from('ig_posts').upsert(alone.map(toPageRow))
+  return new Set(alone.filter((p) => p.reel).map((p) => p.id))
 }
 
 const toPageRow = (p: PagePost) => ({

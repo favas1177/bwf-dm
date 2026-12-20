@@ -6,7 +6,7 @@ import type { Rule } from '@/lib/types'
 
 const base: Rule = {
   id: 1, keyword: 'build', media_id: null, public_reply: 'Sent!', dm_text: 'Hey', button_label: 'Send it', delivery_text: 'Here', delivery_url: 'https://x.test/kit',
-  require_follow: false, follow_text: null, active: true, priority: 1, on_comment: true, on_dm: false, on_story: false, ask_email: false, email_text: null, track_clicks: false, dm_exact: false, once_a_day: false, collect: [], choices: [], ends_at: null, ended_text: null, testing: false, on_instagram: true, on_facebook: false, created_at: '', updated_at: '',
+  require_follow: false, follow_text: null, active: true, priority: 1, on_comment: true, on_dm: false, on_story: false, ask_email: false, email_text: null, track_clicks: false, dm_exact: false, once_a_day: false, collect: [], choices: [], ends_at: null, ended_text: null, testing: false, on_instagram: true, on_facebook: false, next_since: null, created_at: '', updated_at: '',
 }
 const ok = { ok: true as const, data: {} }
 let today = true

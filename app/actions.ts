@@ -7,6 +7,7 @@ import { hasEnded, MAX_CHOICES } from '@/lib/ig/choices'
 import { clash } from '@/lib/ig/clash'
 import { keywordsOf, normalizeKeywords, titleOf } from '@/lib/ig/match'
 import { tooLong } from '@/lib/limits'
+import { isWaiting, NEXT } from '@/lib/next-reel'
 import { isOwner } from '@/lib/owner'
 import { syncPostsIfStale } from '@/lib/posts'
 import { getState, setState, supabaseAdmin } from '@/lib/supabase/admin'
@@ -82,9 +83,13 @@ export async function saveRule(_prev: SaveState, form: FormData): Promise<SaveSt
   const { data: others } = await supabase.from('ig_rules').select('*')
   const before = (others as Rule[] | null)?.find((r) => r.id === id)
   const active = go === 'live' || (go !== 'test' && before?.active === true)
+  const next = where.on_comment && form.get('media_id') === NEXT
+  // It found its reel while the editor was open: keep that one.
+  if (next && form.get('waited') === 'on' && before?.media_id) { form.set('media_id', before.media_id); return saveRule(_prev, form) }
   const row = {
     keyword, ...where, ...apps,
-    media_id: where.on_comment ? text(form.get('media_id')) : null,
+    media_id: where.on_comment && !next ? text(form.get('media_id')) : null,
+    next_since: next ? (before?.next_since && (before.active || before.testing) ? before.next_since : new Date().toISOString()) : null,
     public_reply: text(form.get('public_reply')),
     dm_text,
     // With several buttons the first is kept here too: a safe answer if its button can't be found.
@@ -130,7 +135,7 @@ export async function saveRule(_prev: SaveState, form: FormData): Promise<SaveSt
     const column = error.message.match(/'(\w+)' column/)?.[1] as keyof typeof row | undefined
     if (!column || !(column in values)) break
     const used = column === 'on_instagram' ? !apps.on_instagram : column === 'collect' ? collect.some((a) => a.kind !== 'email') : Array.isArray(values[column]) ? (values[column] as unknown[]).length > 0 : Boolean(values[column])
-    if (used && ['choices', 'collect', 'ends_at', 'testing', 'on_instagram', 'on_facebook'].includes(column)) return { error: 'Your database needs a small update first. Run supabase/setup.sql again in the Supabase SQL editor, then save.' }
+    if (used && ['choices', 'collect', 'ends_at', 'testing', 'on_instagram', 'on_facebook', 'next_since'].includes(column)) return { error: 'Your database needs a small update first. Run supabase/setup.sql again in the Supabase SQL editor, then save.' }
     if (used) note = 'Saved, except for the newest options. Run supabase/setup.sql again in the Supabase SQL editor, then save once more.'
     delete values[column]
     ;({ data, error } = await store())
@@ -166,7 +171,8 @@ export async function setStatus(id: number, to: Status): Promise<string | undefi
   }
   if (to === 'test' && rule.on_instagram === false) return 'Testing works on Instagram only, and this one is on Facebook.'
   if (to === 'test' && !(secretKey() && (await isOwner()) === true && (await getState<string>(supabaseAdmin(), 'tester')))) return 'Open it and tap Test it first, to say which account you test with.'
-  const { error } = await supabase.from('ig_rules').update({ active: to === 'live', testing: to === 'test' }).eq('id', id)
+  const starts = to !== 'off' && isWaiting(rule) && !rule.active && !rule.testing // it waits from now, not from when it was switched off
+  const { error } = await supabase.from('ig_rules').update({ active: to === 'live', testing: to === 'test', ...(starts ? { next_since: new Date().toISOString() } : {}) }).eq('id', id)
   if (error?.code === 'PGRST204' && to !== 'test') await supabase.from('ig_rules').update({ active: to === 'live' }).eq('id', id)
   else if (error) return error.code === 'PGRST204' ? 'Your database needs a small update first. Run supabase/setup.sql again in the Supabase SQL editor.' : `That didn’t work: ${error.message}`
   revalidatePath('/')

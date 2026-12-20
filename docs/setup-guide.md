@@ -49,6 +49,8 @@ Your Setup page ticks this step by itself.
 3. Switch the app to **Live**. Until then, only people you add as testers get DMs.
 4. Create an automation, then comment your keyword from **another** account. The app ignores your own comments.
 
+**Haven't posted the reel yet?** Choose **My next reel** under “Which reel?” and go live. The first reel you post after that gets the automation. Photos and stories don't count. If two automations are waiting, the older one takes the next reel and the other takes the one after.
+
 ## 5. Add your Facebook Page (optional)
 
 The same automations can answer comments on your Facebook Page. Finish Instagram first, then open **Account → Facebook Page** and follow the steps there.
