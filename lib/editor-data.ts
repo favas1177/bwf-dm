@@ -12,7 +12,7 @@ export async function editorData() {
   const supabase = await supabaseServer(), admin = secretKey() ? supabaseAdmin() : null
   const [{ data: rules, error }, { data: posts }, account, tester, page] = await Promise.all([
     supabase.from('ig_rules').select('*').order('active', { ascending: false }).order('id', { ascending: false }),
-    supabase.from('ig_posts').select('*').order('posted_at', { ascending: false }).limit(50),
+    supabase.from('ig_posts').select('*').order('posted_at', { ascending: false }).limit(80),
     admin && getState<IgAccount>(admin, 'account').catch(() => null),
     admin && getState<string>(admin, 'tester').catch(() => null),
     admin && getState<SavedPage>(admin, 'fb_page').catch(() => null),

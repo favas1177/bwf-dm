@@ -6,7 +6,7 @@ import { Glow } from '@/components/Glow'
 import { Disconnect, PageForm } from '@/components/PageForm'
 import { getConfig, isConnected, isPageConnected } from '@/lib/config'
 import { NEEDED } from '@/lib/fb/connect'
-import type { SavedPage } from '@/lib/fb/process'
+import type { LastComment, SavedPage } from '@/lib/fb/process'
 import { originOf } from '@/lib/origin'
 import { isOwner } from '@/lib/owner'
 import { getState, supabaseAdmin } from '@/lib/supabase/admin'
@@ -16,13 +16,17 @@ export const metadata: Metadata = { title: 'Facebook setup' }
 export const dynamic = 'force-dynamic'
 export const maxDuration = 60 // connecting asks Meta several things in a row
 
+// Comments without a keyword are the normal case, so that isn't called a problem.
+const explain = (c: LastComment) => c.result === 'sent' ? 'The DM went out.' : c.result === 'failed' ? 'Facebook refused the DM.' : c.result === 'limited' ? 'Facebook was busy, so the DM didn’t go out.'
+  : c.known ? 'No DM was sent: it had none of your live keywords for that post, or it was answered before.' : 'No DM was sent: none of your live “Any reel” keywords was in it, and I couldn’t tell which of your posts it was on.'
+
 export default async function FacebookPage() {
   const top = <><Glow /><Link className="back" href="/account">← Account</Link></>
   if ((await isOwner()) !== true) return <>{top}<div className="empty"><h2>This account isn’t the owner</h2><p>Log out, then log in with the account that set this site up.</p></div></>
   const db = supabaseAdmin(), config = await getConfig(db)
   if (!isConnected(config)) return <>{top}<div className="empty"><h2>Instagram comes first</h2><p>Facebook uses the same Meta app, so finish Instagram setup, then come back.</p><Link className="btn" href="/setup">Open setup</Link></div></>
   const connected = isPageConnected(config)
-  const [page, heard, bad] = await Promise.all([getState<SavedPage>(db, 'fb_page'), getState<string>(db, 'fb_last_comment_at'), getState<string>(db, 'fb_bad_signature_at')])
+  const [page, heard, bad] = await Promise.all([getState<SavedPage>(db, 'fb_page'), getState<LastComment>(db, 'fb_last_comment'), getState<string>(db, 'fb_bad_signature_at')])
   const origin = originOf(await headers())
 
   return (
@@ -32,8 +36,8 @@ export default async function FacebookPage() {
       <div className="steps">
         {connected ? (
           <section className="step now"><div className="body" style={{ padding: 22 }}>
-            <h2>{heard ? 'It works' : 'Now try it'}</h2>
-            {heard ? <p>The last comment from Facebook arrived {timeAgo(heard)}.</p> : (
+            <h2>{!heard ? 'Now try it' : heard.result === 'sent' ? 'It works' : 'A comment arrived'}</h2>
+            {heard ? <p>The last comment from Facebook arrived {timeAgo(heard.at)}. {explain(heard)}{heard.result === 'failed' || heard.result === 'limited' ? <> <Link href="/activity?show=failed#latest">See why</Link></> : null}</p> : (
               <ol className="todo">
                 <li><span>Open one of your <Link href="/">automations</Link>, tap <b>Change where</b> and switch on <b>Facebook</b>. Then save.</span></li>
                 <li><span>Ask a friend to comment the word on your Page, from their <b>own</b> profile.</span></li>

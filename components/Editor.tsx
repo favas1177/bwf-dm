@@ -4,7 +4,7 @@ import Link from 'next/link'
 import { Fragment, startTransition, useActionState, useEffect, useState } from 'react'
 import { saveRule, saveTester, type SaveState } from '@/app/actions'
 import { toForm, withHttps, type Draft } from '@/lib/draft'
-import { FACEBOOK } from '@/lib/fb/pair'
+import { appsOf } from '@/lib/fb/pair'
 import { askName, defaultQuestion, KINDS } from '@/lib/ig/ask'
 import { MAX_CHOICES } from '@/lib/ig/choices'
 import { keywordsOf, titleOf } from '@/lib/ig/match'
@@ -13,7 +13,7 @@ import { Glow } from './Glow'
 import { Icon } from './Icon'
 import { Sheet, Toggle } from './Sheet'
 import { Status } from './Status'
-import { Thumb } from './Thumb'
+import { Tags, Thumb } from './Thumb'
 
 export type EditorProps = {
   id?: number; start: Draft; active?: boolean; testing?: boolean; posts: Post[]; username: string; tester: string; facebook: boolean // a Page is connected
@@ -36,11 +36,15 @@ const pad = (n: number) => String(n).padStart(2, '0')
 const toLocal = (iso: string) => { const d = new Date(iso); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}` }
 const inAWeek = () => { const d = new Date(Date.now() + 7 * 864e5); d.setHours(21, 0, 0, 0); return d.toISOString() }
 
+const onChosen = (p: Post, v: Draft) => { const on = appsOf(p); return (v.on_instagram && on.instagram) || (v.on_facebook && on.facebook) }
+
 // What still stops someone from moving on, in words that say what to do.
-function missing(step: Step, v: Draft): string {
+function missing(step: Step, v: Draft, posts: Post[]): string {
   if (step === 'word' && !keywordsOf(v.keyword).length) return 'Type a word first.'
   if (step === 'where' && !v.on_instagram && !v.on_facebook) return 'Choose Instagram, Facebook or both.'
   if (step === 'where' && !v.on_instagram && !v.on_comment && !v.on_dm) return 'Choose comments or DMs.'
+  const reel = step === 'where' && v.on_comment ? posts.find((p) => p.media_id === v.media_id) : undefined
+  if (reel && !onChosen(reel, v)) return `That one isn’t on ${v.on_facebook ? 'Facebook' : 'Instagram'}. Choose another, or “Any reel”.`
   if (step === 'where' && !v.on_comment && !v.on_story && !v.on_dm) return 'Choose at least one place.'
   if (step === 'say' && !v.dm_text.trim()) return 'Write a short message first.'
   if (step === 'pick') {
@@ -78,7 +82,7 @@ export function Editor({ id, start, active = false, testing = false, fresh, test
     return () => window.removeEventListener('popstate', back)
   }, [id])
   const next = () => {
-    const stop = missing(step, v)
+    const stop = missing(step, v, posts)
     if (stop) return setNudge(stop)
     const after = guided ? STEPS[STEPS.indexOf(step as (typeof STEPS)[number]) + 1] ?? 'check' : 'check'
     if (after === 'check') setGuided(false)
@@ -86,9 +90,9 @@ export function Editor({ id, start, active = false, testing = false, fresh, test
   }
   // Going live with something missing opens that question, instead of only saying so.
   const ready = (then: () => void) => {
-    const gap = STEPS.find((s) => missing(s, v))
+    const gap = STEPS.find((s) => missing(s, v, posts))
     if (!gap) return then()
-    go(gap); setNudge(missing(gap, v))
+    go(gap); setNudge(missing(gap, v, posts))
   }
 
   if (state !== seen) {
@@ -199,8 +203,8 @@ function Word({ v, set }: Q) {
 function Where({ v, set, posts, facebook }: Q & { posts: Post[]; facebook: boolean }) {
   const places = ([['on_comment', 'Under my reels', 'In the comments'], ['on_story', 'On my stories', v.on_facebook ? 'When they reply to one. Instagram only' : 'When they reply to one'], ['on_dm', 'In my DMs', 'When they message me']] as const).filter(([k]) => k !== 'on_story' || v.on_instagram)
   const apps = [['on_instagram', 'Instagram', 'instagram'], ['on_facebook', 'Facebook', 'facebook']] as const, both = facebook || v.on_facebook
-  const reel = posts.find((p) => p.media_id === v.media_id), onlyPage = reel?.media_type === FACEBOOK
-  const gap = !v.on_comment || !reel ? '' : onlyPage && v.on_instagram ? 'This post is only on Facebook, so Instagram comments won’t find it.' : v.on_facebook && !reel.fb_ids?.length ? 'I can’t find this reel on your Facebook Page, so it only works on Instagram. Choose “Any reel” to cover both.' : ''
+  const reel = posts.find((p) => p.media_id === v.media_id), on = reel && appsOf(reel)
+  const gap = v.on_comment && on && v.on_instagram && v.on_facebook && !(on.instagram && on.facebook) ? `This one is only on ${on.facebook ? 'Facebook' : 'Instagram'}, so it only works there.` : ''
   return (
     <>
       <h1>Where will they type it?</h1>
@@ -214,8 +218,9 @@ function Where({ v, set, posts, facebook }: Q & { posts: Post[]; facebook: boole
           <h2>Which reel?</h2>
           <div className="pick">
             <button type="button" className="any" aria-pressed={!v.media_id} onClick={() => set('media_id', '')}>Any<br />reel</button>
-            {posts.filter((p) => p.media_type !== FACEBOOK || v.on_facebook || p.media_id === v.media_id).map((p) => <button key={p.media_id} type="button" aria-pressed={v.media_id === p.media_id} aria-label={p.caption_preview ?? 'A reel'} title={p.caption_preview ?? undefined} onClick={() => set('media_id', p.media_id)}><Thumb post={p} />{p.media_type === FACEBOOK ? <em>Facebook</em> : null}</button>)}
+            {posts.filter((p) => onChosen(p, v) || p.media_id === v.media_id).map((p) => <button key={p.media_id} type="button" aria-pressed={v.media_id === p.media_id} aria-label={p.caption_preview ?? 'A reel'} title={p.caption_preview ?? undefined} onClick={() => set('media_id', p.media_id)}><Thumb post={p} />{both ? <Tags post={p} /> : null}</button>)}
           </div>
+          {both && v.on_instagram && v.on_facebook ? <p className="hint">A video with both tags works on both apps. You only pick it once.</p> : null}
           {gap ? <p className="note">{gap}</p> : <p className="hint">“Any reel” also works on the next one you post.</p>}
         </>
       ) : null}

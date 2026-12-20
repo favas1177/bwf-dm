@@ -2,7 +2,7 @@ import 'server-only'
 import type { Config } from '@/lib/config'
 import { syncPostsIfStale } from '@/lib/posts'
 import { setState, supabaseAdmin } from '@/lib/supabase/admin'
-import { handleComment, handleMessage, handlePostback, type Deps, type Heard } from './handlers'
+import { handleComment, handleMessage, handlePostback, type Deps, type Heard, type Outcome } from './handlers'
 import type { LastMessage } from '@/lib/setup'
 import type { IgEvent } from './normalize'
 import { getRuntime } from './runtime'
@@ -11,9 +11,9 @@ const MINUTE = 60_000
 let noted = 0, synced = 0 // per server instance: saves the database a write for every event on a busy day
 
 // One event, from either app. A failure is written down, and the next event still gets its turn.
-export async function runEvent(e: IgEvent, deps: Deps): Promise<Heard | void> {
+export async function runEvent(e: IgEvent, deps: Deps): Promise<Heard | Outcome | void> {
   try {
-    if (e.kind === 'comment') await handleComment(e, deps)
+    if (e.kind === 'comment') return await handleComment(e, deps)
     else if (e.kind === 'message') return await handleMessage(e, deps)
     else await handlePostback(e, deps)
   } catch (err) {
@@ -37,7 +37,7 @@ export async function processEvents(events: IgEvent[], origin: string, config: C
 
     for (const e of events) {
       const heard = await runEvent(e, deps)
-      if (heard && e.kind === 'message' && heard.result !== 'skipped') await setState(deps.admin, 'last_message', { at: new Date().toISOString(), on: e.on, result: heard.result, keyword: heard.keyword } satisfies LastMessage).catch(() => {})
+      if (heard && typeof heard !== 'string' && e.kind === 'message' && heard.result !== 'skipped') await setState(deps.admin, 'last_message', { at: new Date().toISOString(), on: e.on, result: heard.result, keyword: heard.keyword } satisfies LastMessage).catch(() => {})
     }
 
     // Comments often mean a new reel, so keep the list in the dashboard fresh.

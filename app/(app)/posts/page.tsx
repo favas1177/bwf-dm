@@ -4,8 +4,8 @@ import Link from 'next/link'
 import { refreshPosts } from '@/app/actions'
 import { Glow } from '@/components/Glow'
 import { Icon } from '@/components/Icon'
-import { Thumb } from '@/components/Thumb'
-import { FACEBOOK } from '@/lib/fb/pair'
+import { Tags, Thumb } from '@/components/Thumb'
+import { appsOf, FACEBOOK } from '@/lib/fb/pair'
 import { titleOf } from '@/lib/ig/match'
 import { keepPostsFresh } from '@/lib/posts'
 import { getReport } from '@/lib/stats'
@@ -25,7 +25,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
   const asked = (await searchParams).view
   const view = VIEWS.some((v) => v.key === asked) ? asked : 'newest'
   const supabase = await supabaseServer(), zone = zoneOf(await headers())
-  const read = () => supabase.from('ig_posts').select('media_id, caption_preview, link, thumbnail_url, posted_at, media_type').order('posted_at', { ascending: false }).limit(60)
+  const read = () => supabase.from('ig_posts').select('*').order('posted_at', { ascending: false }).limit(60)
   const [first, { data: ruleRows }, report] = await Promise.all([
     read(),
     supabase.from('ig_rules').select('id, keyword, media_id, on_comment').eq('active', true),
@@ -41,6 +41,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
     own: rules.filter((r) => r.media_id === post.media_id),
     sent: count(report.by, (s) => s.media_id === post.media_id && s.event === 'comment_dm'),
   }))
+  const paged = all.some((p) => appsOf(p).facebook) // tags only help once a Page is connected
   const without = cards.filter((c) => !c.own.length)
   const shown = view === 'top' ? cards.filter((c) => c.sent).sort((a, b) => b.sent - a.sent) : view === 'without' ? without : cards
 
@@ -74,6 +75,7 @@ export default async function PostsPage({ searchParams }: { searchParams: Promis
                 <article key={p.media_id} className="reel">
                   <Link className="pic" href={own.length ? `/rules/${own[0].id}` : `/rules/new?media=${p.media_id}`} aria-label={`${own.length ? `Open ${titleOf(own[0].keyword)}` : 'Add a keyword'}: ${p.caption_preview ?? 'a reel'}`}>
                     <Thumb post={p} />
+                    {paged ? <Tags post={p} /> : null}
                     {own.length ? <span className="word">{titleOf(own[0].keyword)}{own.length > 1 ? ` +${own.length - 1}` : ''}</span> : <span className="plus"><Icon name="plus" size={18} /></span>}
                     {sent ? <span className="sent">{sent.toLocaleString('en-IN')}</span> : null}
                   </Link>

@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from 'vitest'
 import { connectPage, NEEDED } from '@/lib/fb/connect'
 import { pageEvents } from '@/lib/fb/events'
 import { createPage, toPagePost } from '@/lib/fb/page'
-import { FACEBOOK, pairPosts, type Known, type PagePost } from '@/lib/fb/pair'
+import { mergePage, pairPosts, type Known, type PagePost } from '@/lib/fb/pair'
 import { clash } from '@/lib/ig/clash'
 import { handleComment, type Db, type LogEntry } from '@/lib/ig/handlers'
 import { onFacebook, onInstagram, personOf } from '@/lib/ig/network'
@@ -29,7 +29,7 @@ test('reads Messenger taps and messages', () => {
 const reel = (media_id: string, caption: string | null, posted_at: string, more: Partial<Known> = {}): Known => ({ media_id, caption, posted_at, fb_ids: null, media_type: 'REELS', ...more })
 const post = (id: string, text: string, at: string): PagePost => ({ id, ids: [id.split('_')[1]], text, at, link: null, picture: null })
 test('pairs a reel with its Facebook copy by caption, whatever the line breaks and emoji', () => {
-  const r = pairPosts([reel('1', 'Build a site\n\nin 10 minutes 🔥 #ai', '2026-12-01T10:00:00Z'), reel('2', 'Other', '2026-12-01T10:00:00Z')], [post('7_1', 'Build a site in 10 minutes #ai', '2026-12-01T10:00:05+0000'), post('7_2', 'Only here', '2026-12-01T10:00:05+0000')])
+  const r = pairPosts([reel('1', 'Build a site\n\nin 10 minutes 🔥 #ai', '2026-12-01T10:00:00Z'), reel('2', 'Other', '2026-12-01T10:00:00Z')], [post('7_1', 'Build a site in 10 minutes #ai', '2026-12-01T10:00:05+0000'), post('7_2', 'Only here', '2026-12-01T14:00:00+0000')])
   expect(r.pairs).toEqual([{ media_id: '1', fb_ids: ['1'], was: '7_1' }])
   expect(r.alone.map((p) => p.id)).toEqual(['7_2'])
 })
@@ -43,9 +43,21 @@ test('without captions only posts from the same minutes pair', () => {
   expect(pairPosts(known, [post('7_1', '', '2026-12-01T10:04:00+0000')]).pairs).toHaveLength(1)
   expect(pairPosts(known, [post('7_1', '', '2026-12-01T12:00:00+0000')]).pairs).toHaveLength(0)
 })
-test('what is paired stays paired, and a post an automation uses is not moved', () => {
+test('what is paired stays paired', () => {
   expect(pairPosts([reel('1', 'A', '2026-12-01T10:00:00Z', { fb_ids: ['1', '9'] })], [post('7_9', 'A', '2026-12-01T10:00:00Z')])).toEqual({ pairs: [], alone: [] })
-  expect(pairPosts([reel('1', 'A', '2026-12-01T10:00:00Z'), reel('7_1', 'A', '2026-12-01T10:00:00Z', { media_type: FACEBOOK, fb_ids: ['1'] })], [post('7_1', 'A', '2026-12-01T10:00:00Z')], new Set(['7_1'])).alone).toHaveLength(1)
+})
+test('a shortened caption pairs, and so does one Facebook leaves out or that was changed, by its time', () => {
+  const known = [reel('1', 'Build a full website in ten minutes #ai #kerala', '2026-12-01T10:00:00Z')]
+  expect(pairPosts(known, [post('7_1', 'Build a full website in ten...', '2026-12-03T10:00:00+0000')]).pairs).toHaveLength(1)
+  expect(pairPosts(known, [post('7_1', '', '2026-12-01T10:06:00+0000')]).pairs).toHaveLength(1)
+  expect(pairPosts(known, [post('7_1', 'Something else', '2026-12-01T10:01:00+0000')]).pairs).toHaveLength(1)
+  expect(pairPosts(known, [post('7_1', 'Something else', '2026-12-01T10:30:00+0000')]).pairs).toHaveLength(0)
+})
+test('a reel the Page lists as a post and as a video becomes one, with both numbers and its caption', () => {
+  const at = '2026-12-01T10:00:00+0000', video = (id: string, text: string, when = at): PagePost => ({ id, ids: [id], text, at: when, link: null, picture: null })
+  expect(mergePage([post('7_1', '', at)], [video('900', 'My caption', '2026-12-01T10:00:40+0000')])).toMatchObject([{ id: '7_1', ids: ['1', '900'], text: 'My caption' }])
+  expect(mergePage([{ ...post('7_1', 'x', at), ids: ['1', '900'] }], [video('900', 'y', '2026-11-01T10:00:00+0000')])).toHaveLength(1)
+  expect(mergePage([post('7_1', 'One thing entirely', at)], [video('900', 'Another thing entirely')])).toHaveLength(2)
 })
 test('a reel keeps the number of its post and of its video; cover photos are skipped', () => {
   expect(toPagePost({ id: '7_1', message: 'x', attachments: { data: [{ type: 'video_inline', target: { id: '55' } }] } })?.ids).toEqual(['1', '55'])

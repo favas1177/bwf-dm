@@ -51,6 +51,6 @@ export async function disconnectFacebook() {
   if (fbToken && fbPageId) await createPage(fbToken, fbPageId).unsubscribe()
   await saveConfig({ fbToken: '', fbPageId: '' })
   const db = supabaseAdmin()
-  await Promise.all(['fb_page', 'fb_last_comment_at', 'fb_verified_at', 'problem'].map((k) => setState(db, k, null)))
+  await Promise.all(['fb_page', 'fb_last_comment', 'fb_verified_at', 'problem'].map((k) => setState(db, k, null)))
   revalidatePath('/', 'layout')
 }

@@ -69,9 +69,13 @@ async function syncPage(db: Admin, config: Config) {
     db.from('ig_rules').select('media_id').not('media_id', 'is', null),
   ])
   if (error) throw new Error(error.message)
-  const { pairs, alone } = pairPosts(rows as Known[], page.data, new Set((rules ?? []).map((r) => r.media_id as string)))
+  const { pairs, alone } = pairPosts(rows as Known[], page.data), chosen = new Set((rules ?? []).map((r) => r.media_id as string))
   for (let i = 0; i < pairs.length; i += 10) await Promise.all(pairs.slice(i, i + 10).map((p) => db.from('ig_posts').update({ fb_ids: p.fb_ids }).eq('media_id', p.media_id)))
-  const had = pairs.map((p) => p.was)
+  // An automation made for the Facebook copy now belongs to the one video.
+  for (const p of pairs) for (const was of [p.was, ...p.fb_ids].filter((x) => chosen.has(x))) await db.from('ig_rules').update({ media_id: p.media_id }).eq('media_id', was)
+  const had = pairs.flatMap((p) => [p.was, ...p.fb_ids])
+  const alive = new Set(alone.map((p) => p.id)), merged = (rows as Known[]).filter((r) => r.media_type === FACEBOOK && !alive.has(r.media_id) && alone.some((p) => p.ids.some((i) => r.fb_ids?.includes(i))))
+  had.push(...merged.map((r) => r.media_id).filter((m) => !chosen.has(m)))
   if (had.length) await db.from('ig_posts').delete().eq('media_type', FACEBOOK).in('media_id', had) // it stood alone until its reel turned up
   if (alone.length) await db.from('ig_posts').upsert(alone.map(toPageRow))
 }
