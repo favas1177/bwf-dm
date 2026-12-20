@@ -550,3 +550,10 @@ progress::-moz-progress-bar { background: var(--blue); }
 .tags { position: absolute; left: 6px; top: 6px; display: flex; gap: 4px; }
 .tags abbr { padding: 1px 6px; border-radius: 7px; background: rgb(0 0 0 / .74); color: #fff; font-size: 11px; font-weight: 700; line-height: 17px; text-decoration: none; }
 .todo.plain > li::before { content: '•'; }
+
+/* Account: new versions */
+.update { display: grid; gap: 14px; }
+.update summary { display: grid; cursor: pointer; list-style: none; }
+.update summary::-webkit-details-marker { display: none; }
+.update summary small { color: var(--muted); }
+.update .link { justify-self: start; margin-left: 0; padding-left: 0; }

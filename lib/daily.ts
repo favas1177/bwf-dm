@@ -5,6 +5,7 @@ import { createPage } from '@/lib/fb/page'
 import { explainGraphError, isBusy } from '@/lib/ig/explain'
 import { createGraph, type GraphResult, type IgAccount } from '@/lib/ig/graph'
 import { pruneOld, syncPostsIfStale } from '@/lib/posts'
+import { latestVersion } from '@/lib/update'
 import { getState, setState, supabaseAdmin } from '@/lib/supabase/admin'
 
 // What the owner should know, or null when all is well. A hiccup on the way to Meta isn't worth waking anyone.
@@ -28,6 +29,8 @@ export async function dailyCheck(origin: string): Promise<'done' | 'already ran'
   await setState(db, 'daily_at', new Date().toISOString())
 
   await pruneOld()
+  const latest = await latestVersion()
+  if (latest) await setState(db, 'latest_version', latest)
   const config = await getConfig(db)
   if (!isConnected(config)) return 'not set up'
   const since = new Date(Date.now() - 864e5).toISOString()

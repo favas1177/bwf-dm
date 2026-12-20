@@ -58,7 +58,7 @@ The same automations can answer comments on your Facebook Page. Finish Instagram
 3. Click **Generate Access Token**, log in as yourself and **tick your Page**.
 4. Paste the token. BWF-DM swaps it for a lasting one and asks Meta to send your Page's comments here.
 5. Open an automation, tap **Change where**, switch on **Facebook** and save.
-6. Ask a friend to comment the keyword from their own profile.
+6. Ask a friend to comment the keyword from their own profile. **Account → Facebook Page** then says what happened to it.
 
 What's different on Facebook: it works on Pages, not personal profiles. "Follow me" is skipped because Facebook doesn't tell apps who follows a Page. Story replies, test mode and catching up on missed comments are only on Instagram.
 
@@ -80,7 +80,8 @@ If you ask for an email or phone number, say what you'll use it for. Only send n
 | "Token is invalid" | Generate a new token and paste it into step 1 of Setup. No redeploy needed. |
 | "App secret doesn't belong to the app" | You have more than one Meta app. Copy the secret from the one that made the token. |
 | "No Page came with this token" | Make the token again and tick your Page, and your business if it asks. |
-| Facebook comments do nothing | Check that **Facebook** is switched on in the automation, and look at **Account → Facebook Page** to see whether comments arrive. |
+| Facebook comments do nothing | Open **Account → Facebook Page**. It says what happened to the last comment. Then check that **Facebook** is switched on in the automation and the right video is picked. |
+| A reel shared to both apps shows up twice | Open **Posts** and tap **Refresh**. If it stays, the caption and the time are too different to tell. Use **Any reel**, or one automation for each. |
 | Meta won't save the webhook | Copy both values again from your Setup page. Use your main address. |
 | Comments do nothing | Check that the app is **Live**, your account is public and **Webhook Subscription** is on. Then click **Turn on events** in the last step of Setup. |
 | The DM arrives but the button does nothing | Check that `messaging_postbacks` is subscribed in your Meta app. Some accounts also have a setting called **Allow access to messages**: search for it in Instagram's settings and turn it on. If yours doesn't have it, you don't need it. |
@@ -91,7 +92,7 @@ If you ask for an email or phone number, say what you'll use it for. Only send n
 
 ## Deleting someone's data
 
-If a person asks you to delete their data, run this in the Supabase SQL editor with their username:
+If a person asks you to delete their data, run this in the Supabase SQL editor with their Instagram username, or their name if they wrote on Facebook. Facebook often hides names: if yours has none, search for the email or number they gave under **People** and delete it there.
 
 ```sql
 create temp table who as
@@ -104,4 +105,44 @@ delete from links      where ig_user_id in (select ig_user_id from who);
 delete from ig_dm_log  where ig_user_id in (select ig_user_id from who) or username = 'their_username';
 ```
 
-Activity older than 12 months is deleted automatically when you use the dashboard.
+Activity older than 12 months is deleted automatically.
+
+## Updating
+
+When a new version is out, **Account** says so. Your automations, messages and lists stay. Changes you made to the code yourself are replaced, so skip this if you did.
+
+**The first time**
+
+1. Open **Account → Update** on your site and tap **Add the updater**. GitHub opens with a small file already filled in.
+2. Click **Commit changes**, twice. That's all: it fetches the newest version, and Vercel puts it online within a few minutes.
+
+**After that,** tap **Run the updater**, then **Run workflow** twice.
+
+No Update section on your site? Then you have the first version. Open your copy on GitHub, click **Add file → Create new file**, name it `.github/workflows/update-bwf-dm.yml`, paste this and click **Commit changes**:
+
+```yaml
+name: Update BWF-DM
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/update-bwf-dm.yml']
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          git fetch --depth 1 https://github.com/favas1177/bwf-dm main
+          git rm -rq --ignore-unmatch -- . ':!.github'
+          git checkout FETCH_HEAD -- . ':!.github'
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "$GITHUB_ACTOR_ID+$GITHUB_ACTOR@users.noreply.github.com"
+          git diff --cached --quiet && echo "Already the newest version" && exit 0
+          git commit -qm "Update BWF-DM" && git push
+```
+
+If the job can't save its changes, open **Settings → Actions → General** in your copy on GitHub, choose **Read and write permissions** and run it again.
+
+Did you set up the database by hand? Then run [`supabase/setup.sql`](../supabase/setup.sql) again in the Supabase SQL editor after each update.

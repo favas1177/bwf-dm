@@ -5,6 +5,7 @@ import { Alerts } from '@/components/Alerts'
 import { Glow } from '@/components/Glow'
 import { Icon } from '@/components/Icon'
 import { MadeBy } from '@/components/MadeBy'
+import { Update } from '@/components/Update'
 import { PasswordForm } from '@/components/PasswordForm'
 import { getConfig } from '@/lib/config'
 import type { SavedPage } from '@/lib/fb/process'
@@ -19,8 +20,8 @@ export default async function AccountPage() {
   const supabase = await supabaseServer()
   const [{ data }, owner] = await Promise.all([supabase.auth.getUser(), isOwner()])
   // Only the owner may see what the server's own key can read.
-  const mine = owner === true ? await Promise.all([getConfig(), getState<IgAccount>(supabaseAdmin(), 'account'), getState(supabaseAdmin(), 'last_webhook_at'), getState<SavedPage>(supabaseAdmin(), 'fb_page')]) : null
-  const [config, account, working, page] = mine ?? []
+  const mine = owner === true ? await Promise.all([getConfig(), getState<IgAccount>(supabaseAdmin(), 'account'), getState(supabaseAdmin(), 'last_webhook_at'), getState<SavedPage>(supabaseAdmin(), 'fb_page'), getState<string>(supabaseAdmin(), 'latest_version')]) : null
+  const [config, account, working, page, latest] = mine ?? []
   return (
     <div className="account">
       <Glow />
@@ -38,6 +39,7 @@ export default async function AccountPage() {
       </nav>
       {config ? <div className="card pad"><Alerts saved={config.alertTopic} /></div> : null}
       <div className="card pad"><PasswordForm /></div>
+      {mine ? <Update latest={latest ?? null} /> : null}
       <form action={signOut} className="bye"><button className="btn quiet" type="submit">Log out</button><MadeBy /></form>
     </div>
   )

@@ -10,6 +10,7 @@ Free, self-hosted comment-to-DM tool by @buildwithfavas. One Next.js app on Verc
 | Meta keys and settings (encrypted in the database) | `lib/config.ts` |
 | Guided setup | `lib/setup.ts` (which step is next), `app/(app)/setup/`, `app/setup-actions.ts` |
 | Daily check and phone alerts | `lib/daily.ts`, `lib/alert.ts` (ntfy.sh), `vercel.json` |
+| New versions | `version` in `package.json` (raise it with every release), `lib/update.ts`, `components/Update.tsx`. Vercel's copies have no workflows and aren't forks, so the owner adds the updater once |
 | Counted links | `app/go/[code]/route.ts`, `linkFor` in `lib/ig/handlers.ts` |
 | Numbers and charts | `lib/report.ts` (maths, tested), `dm_report()` in `supabase/setup.sql`, `components/Columns.tsx` (plain HTML, no script) |
 | First login on a fresh site | `lib/claim.ts`, `app/welcome/` |
