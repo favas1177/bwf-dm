@@ -114,6 +114,7 @@ body:has(.focus) .main { padding-top: calc(16px + env(safe-area-inset-top)); }
 .inp, .field input { width: 100%; min-height: 52px; padding: 12px 16px; border: 1.5px solid var(--line-strong); border-radius: 18px; background: var(--deep); font-size: 17px; font-weight: 500; }
 .inp.big { font-size: 24px; font-weight: 700; letter-spacing: -.02em; min-height: 60px; }
 textarea.inp { resize: vertical; line-height: 1.45; display: block; }
+.inp.grow { field-sizing: content; min-height: 98px; max-height: 340px; }
 .inp::placeholder, .field input::placeholder { color: #868694; font-weight: 400; }
 .inp:focus, .field input:focus { outline: none; border-color: var(--blue); }
 

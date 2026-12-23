@@ -1,6 +1,6 @@
 {
   "name": "bwf-dm",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Free, self-hosted Instagram comment-to-DM tool by @buildwithfavas",
   "private": true,
   "license": "MIT",

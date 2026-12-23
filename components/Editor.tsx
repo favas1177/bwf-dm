@@ -260,7 +260,7 @@ function Pick({ v, set, several }: Q & { several: boolean }) {
             <label className="lab">The link<span className="paste"><input className="inp" type="text" inputMode="url" autoCapitalize="none" autoComplete="off" value={c.url} placeholder="Paste it here" onChange={(e) => edit(i, { url: e.target.value.trim() })} onBlur={() => { if (c.url !== withHttps(c.url)) edit(i, { url: withHttps(c.url) }) }} /><Paste put={(url) => edit(i, { url: withHttps(url) })} /></span></label>
             {v.direct ? null : (
               <details className="extra"><summary>Add a message (optional)</summary>
-                <label className="lab">Message with the link<input className="inp" value={c.text} maxLength={900} placeholder="Here you go 👇" onChange={(e) => edit(i, { text: e.target.value })} /></label>
+                <label className="lab">Message with the link<textarea className="inp grow" rows={3} value={c.text} maxLength={900} placeholder="Here you go 👇" onChange={(e) => edit(i, { text: e.target.value })} /></label>
                 {several ? <label className="lab">Other words that mean this<input className="inp" value={c.words} maxLength={200} placeholder="apk, play store" onChange={(e) => edit(i, { words: e.target.value })} /><small className="hint">Some people type instead of tapping. These words send this link too.</small></label> : null}
               </details>
             )}
